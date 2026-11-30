@@ -23,8 +23,6 @@ class RamanDielectricSetGenerator(StaticSetGenerator):
         LPEAD tag.
     ediff
         Electronic convergence criterion.
-    ispin
-        ISPIN tag; 2 for magnetic materials (MAGMOM from the magmom site property).
     **kwargs
         Other keyword arguments passed to :obj:`StaticSetGenerator`.
     """
@@ -33,7 +31,6 @@ class RamanDielectricSetGenerator(StaticSetGenerator):
     kpoints_length: int | None = 40
     lpead: bool = False
     ediff: float = 1e-8
-    ispin: int = 1
     auto_ismear: bool = False
     auto_ispin: bool = False
 
@@ -54,7 +51,7 @@ class RamanDielectricSetGenerator(StaticSetGenerator):
             "ADDGRID": True,
             "LEPSILON": True,
             "LPEAD": self.lpead,
-            "ISPIN": self.ispin,
+            "ISPIN": 1,
             "LWAVE": False,
             "LCHARG": False,
             "LAECHG": False,

@@ -40,10 +40,6 @@ class RamanDoc(BaseModel):
         None, description="Rk of the k-mesh of the dielectric runs"
     )
     pointgroup: str | None = Field(None, description="Point group of the structure")
-    magnetic_order: str | None = Field(
-        None, description="NM, FM or AFM if run as magnetic, else None"
-    )
-    magmoms: list | None = Field(None, description="Magnetic moments of the cell")
     step_size: float = Field(description="Displacement along each mode (Angstrom)")
 
     frequencies: list[float] = Field(description="All Gamma frequencies (cm^-1)")

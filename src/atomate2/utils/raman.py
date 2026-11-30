@@ -44,34 +44,14 @@ def kpoints_length_from_bandgap(
     return round(lengths[2])
 
 
-def magnetic_order(magmoms: Sequence[float] | None, tol: float = 0.05) -> str:
-    """Return "NM", "FM", or "AFM" (moments of both signs, ferrimagnets included)."""
-    if magmoms is None:
-        return "NM"
-    moments = np.array(
-        [np.linalg.norm(m) * np.sign(np.sum(m)) for m in magmoms], dtype=float
-    )
-    moments = moments[np.abs(moments) > tol]
-    if len(moments) == 0:
-        return "NM"
-    if np.all(moments > 0) or np.all(moments < 0):
-        return "FM"
-    return "AFM"
-
-
 def build_phonopy(
     structure: Structure,
     force_constants: Any,
     supercell_matrix: Sequence[Sequence[float]],
     primitive_matrix: Sequence[Sequence[float]] | str | None = "auto",
     symprec: float = 1e-4,
-    magnetic: bool = False,
 ) -> Phonopy:
-    """Rebuild a Phonopy object from the outputs of the phonon flow.
-
-    With magnetic=True the magmom site property is kept, so the symmetry and the
-    automatic primitive cell are those of the magnetic structure.
-    """
+    """Rebuild a Phonopy object from the outputs of the phonon flow."""
     if force_constants is None:
         raise ValueError("Phonon document has no force constants.")
     if hasattr(force_constants, "force_constants"):
@@ -79,62 +59,19 @@ def build_phonopy(
     elif isinstance(force_constants, dict):
         force_constants = force_constants["force_constants"]
 
-    struct = structure.copy()
-    if magnetic:
-        if struct.site_properties.get("magmom") is None:
-            raise ValueError("magnetic=True needs a magmom site property.")
-        primitive_matrix = "auto"
-    elif "magmom" in struct.site_properties:
-        struct.remove_site_property("magmom")
     if primitive_matrix is None:
         primitive_matrix = "auto"
     elif not isinstance(primitive_matrix, str):
         primitive_matrix = np.asarray(primitive_matrix, dtype=float)
 
     phonon = Phonopy(
-        get_phonopy_structure(struct),
+        get_phonopy_structure(structure),
         supercell_matrix=np.asarray(supercell_matrix, dtype=int),
         primitive_matrix=primitive_matrix,
         symprec=symprec,
     )
     phonon.force_constants = np.asarray(force_constants, dtype=float)
     return phonon
-
-
-def transfer_magmoms(target: Structure, source: Structure) -> Structure:
-    """Copy the magmom site property of source onto the matching sites of target."""
-    if len(target) != len(source):
-        raise ValueError("Structures for transferring magmoms differ in size.")
-    magmoms = source.site_properties["magmom"]
-    frac = np.array([site.frac_coords for site in source])
-    result = target.copy()
-    values = []
-    for site in target:
-        diff = frac - site.frac_coords
-        diff -= np.rint(diff)
-        dist = np.linalg.norm(diff @ target.lattice.matrix, axis=1)
-        j = int(np.argmin(dist))
-        if dist[j] > 0.5 or source[j].species != site.species:
-            raise ValueError("Could not match sites for transferring magmoms.")
-        values.append(magmoms[j])
-    result.add_site_property("magmom", values)
-    return result
-
-
-def supercell_magmoms(
-    structure: Structure, supercell_matrix: Sequence[Sequence[float]]
-) -> list:
-    """Return the magmom of every atom of the phonopy supercell of structure."""
-    magmoms = structure.site_properties["magmom"]
-    struct = structure.copy()
-    struct.remove_site_property("magmom")
-    phonon = Phonopy(
-        get_phonopy_structure(struct),
-        supercell_matrix=np.asarray(supercell_matrix, dtype=int),
-        primitive_matrix="P",
-    )
-    supercell = phonon.supercell
-    return [magmoms[supercell.u2u_map[i]] for i in supercell.s2u_map]
 
 
 def _primitive_operations(phonon: Phonopy) -> list[np.ndarray]:

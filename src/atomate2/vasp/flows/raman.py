@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 from jobflow import Flow, Maker
 
-from atomate2.utils.raman import get_encut_from_potcar, magnetic_order
+from atomate2.utils.raman import get_encut_from_potcar
 from atomate2.vasp.flows.phonons import PhononMaker
 from atomate2.vasp.jobs.base import BaseVaspMaker
 from atomate2.vasp.jobs.raman import (
     RamanDielectricMaker,
     calculate_raman_tensors,
-    generate_magnetic_phonon_displacements,
     get_gamma_normal_modes,
     run_raman_displacements,
 )
@@ -26,26 +25,6 @@ if TYPE_CHECKING:
     from emmet.core.math import Matrix3D
     from jobflow import Job, OutputReference
     from pymatgen.core import Structure
-
-
-@dataclass
-class MagneticPhononMaker(PhononMaker):
-    """PhononMaker whose displaced supercells keep the magnetic moments."""
-
-    def get_displacements(
-        self, structure: Structure, supercell_matrix: Matrix3D
-    ) -> Job | Flow:
-        """Get displaced supercells with the magmom site property."""
-        return generate_magnetic_phonon_displacements(
-            structure=structure,
-            supercell_matrix=supercell_matrix,
-            displacement=self.displacement,
-            sym_reduce=self.sym_reduce,
-            symprec=self.symprec,
-            use_symmetrized_structure=self.use_symmetrized_structure,
-            kpath_scheme=self.kpath_scheme,
-            code=self.code,
-        )
 
 
 @dataclass
@@ -85,11 +64,6 @@ class RamanMaker(Maker):
         If any Gamma frequency is below -max_imaginary_freq (THz), the flow stops
         after the phonons and stores a RamanDoc with state "unstable".
         None disables the check.
-    magnetic : bool
-        Treat the structure as magnetic. Needs the magmom site property. The
-        moments are kept in all VASP jobs (ISPIN = 2), on the displaced phonon
-        supercells and in the Gamma analysis. For moments of both signs the
-        phonon displacements are generated without symmetry reduction.
     """
 
     name: str = "raman"
@@ -105,7 +79,6 @@ class RamanMaker(Maker):
     bandgap_thresholds: tuple[float, float] | None = (1.0, 2.0)
     kpoints_lengths: tuple[int, int, int] = (40, 30, 20)
     max_imaginary_freq: float | None = 0.1
-    magnetic: bool = False
 
     def __post_init__(self) -> None:
         """Ensure the phonon flow stores force constants."""
@@ -129,8 +102,7 @@ class RamanMaker(Maker):
         Parameters
         ----------
         structure : Structure
-            Input structure. For magnetic=True it needs the magmom site property
-            and should be the magnetic primitive cell.
+            Input structure.
         prev_dir : str or Path or None
             Previous VASP directory for the relaxation.
         modes : list of int or None
@@ -146,7 +118,7 @@ class RamanMaker(Maker):
         supercell_matrix : optional
             Supercell matrix for the phonon flow.
         """
-        phonon_maker, raman_maker = self._get_makers(structure)
+        phonon_maker, raman_maker = self.phonon_maker, self.raman_maker
 
         phonon_flow = phonon_maker.make(
             structure,
@@ -167,9 +139,7 @@ class RamanMaker(Maker):
             mode_selection=self.mode_selection,
             modes=modes,
             degeneracy_tolerance=self.degeneracy_tolerance,
-            magnetic=self.magnetic,
             max_imaginary_freq=self.max_imaginary_freq,
-            magnetic_structure=self._get_magnetic_structure(phonon_flow, structure),
         )
         modes_job.name = "raman normal modes"
 
@@ -207,46 +177,6 @@ class RamanMaker(Maker):
         if encut is not None:
             flow = update_user_incar_settings(flow, {"ENCUT": encut})
         return flow
-
-    def _get_makers(self, structure: Structure) -> tuple[PhononMaker, BaseVaspMaker]:
-        """Return the phonon and Raman makers, adapted for magnetic structures."""
-        if not self.magnetic:
-            return self.phonon_maker, self.raman_maker
-
-        magmoms = structure.site_properties.get("magmom")
-        if magmoms is None:
-            raise ValueError("magnetic=True needs a magmom site property.")
-        phonon_maker = self.phonon_maker
-        if not isinstance(phonon_maker, MagneticPhononMaker):
-            phonon_maker = MagneticPhononMaker(
-                **{f.name: getattr(phonon_maker, f.name) for f in fields(phonon_maker)}
-            )
-        if magnetic_order(magmoms) == "AFM":
-            phonon_maker = replace(phonon_maker, sym_reduce=False)
-
-        raman_maker = self.raman_maker
-        generator = getattr(raman_maker, "input_set_generator", None)
-        if hasattr(generator, "ispin"):
-            raman_maker = replace(
-                raman_maker, input_set_generator=replace(generator, ispin=2)
-            )
-        return phonon_maker, raman_maker
-
-    def _get_magnetic_structure(
-        self, phonon_flow: Flow | Job, structure: Structure
-    ) -> Structure | OutputReference | None:
-        """Return the relaxed structure with moments, or the input structure."""
-        if not self.magnetic:
-            return None
-        jobs = (
-            [j for j, _ in phonon_flow.iterflow()]
-            if isinstance(phonon_flow, Flow)
-            else [phonon_flow]
-        )
-        relax = [
-            j for j in jobs if isinstance(j.maker, BaseVaspMaker) and "relax" in j.name
-        ]
-        return relax[-1].output.structure if relax else structure
 
     @staticmethod
     def _get_bandgap_reference(

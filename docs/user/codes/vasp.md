@@ -481,23 +481,7 @@ structure = Structure(
     coords=[[0, 0, 0], [0.25, 0.25, 0.25]],
 )
 
-raman_flow = RamanMaker(step_size=0.005, mode_selection="raman_active").make(
-    structure=structure, mp_id="mp-149"
-)
-```
-
-Magnetic materials are run with `RamanMaker(magnetic=True)`. The structure needs the
-`magmom` site property and should be the magnetic primitive cell. The moments are then
-used in all VASP calculations, kept on the displaced phonon supercells and used for the
-primitive cell and the symmetry of the Gamma analysis, and the dielectric calculations use
-`ISPIN = 2`. For moments of both signs (antiferro- and ferrimagnets), the phonon
-displacements are generated without symmetry reduction, and the modes are not labelled
-because phonopy does not support irreducible representations of magnetic space groups;
-all optical modes are then computed.
-
-```python
-structure.add_site_property("magmom", [4.0, -4.0, 0.0, 0.0])
-raman_flow = RamanMaker(magnetic=True).make(structure)
+raman_flow = RamanMaker().make(structure=structure)
 ```
 
 All optical modes can be computed with `mode_selection="all"` or a list of mode indices
