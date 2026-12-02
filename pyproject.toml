@@ -35,7 +35,7 @@ dependencies = [
     "pydantic>=2.0.1",
     "pymatgen>=2024.11.13",
     "pymatgen-core>=2026.5.18",
-    "pymongo<=4.20.1",
+    "pymongo<=4.20.2",
 ]
 
 [project.optional-dependencies]
@@ -121,7 +121,7 @@ strict-forcefields-generic = [
     "tensorflow-cpu==2.21.0; sys_platform == 'linux'",
     "tensorflow==2.21.0; sys_platform == 'darwin' or sys_platform == 'win32'",
 #     "mattersim>=1.2.3", # need to be activated again
-    "wandb==0.31.1", # required for mattersim
+    "wandb==0.31.2", # required for mattersim
     "upet==0.2.5",
 ]
 strict-forcefields-torch-limited = [
@@ -182,7 +182,7 @@ docs = [
     "fireworks==2.1.4",
     "autodoc_pydantic==2.2.0",
     "furo==2025.12.19",
-    "ipython==9.18.1",
+    "ipython==9.19.1",
     "jsonschema[format]",
     "myst_parser==5.2.0",
     "numpydoc==1.11.0",
