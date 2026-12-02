@@ -406,6 +406,20 @@ The harmonic and anharmonic LASSO fits are seeded, so that repeated runs give th
 Both LASSO fits run with `--tol 1e-8`, since pheasy's default of `1e-4` leaves the fit unconverged, and refits on different machines then differ.
 Harmonic force constants from earlier atomate2 versions can therefore differ, mostly in soft low-frequency modes.
 The harmonic fit enforces Born-Huang and Huang conditions (`--rasr BHH`) in both the null-space (`-c`) and fit (`-f`) steps, falling back to Born-Huang (`BH`) and then translational invariance only (`ASR`) if the relative force error exceeds `max(1.5 * sigma_asr, 1e-4)` (`max_relative_error_ratio`) or, when the ASR baseline is below `0.01` eV/Å (`max_force_rmse`), if the force RMSE reaches `0.01` eV/Å.
+
+```{note}
+Breaking change: earlier atomate2 versions changed the harmonic force constants when the band structure had imaginary modes.
+First, hiPhive enforced the Huang and Born-Huang rotational sum rules.
+This step dropped the interactions longer than the largest cutoff the supercell allows.
+If imaginary modes remained, pheasy refit the force constants with a 10 Å cutoff for the second order.
+Both steps remove long-range interactions, so they can also remove real soft modes.
+For PbTiO3 (mp-19845) in the Materials Project's Harmonic Phonon Database, the soft optical mode at Gamma is at -4.40 THz in the uncut fit and at -4.58 THz in PhononDB.
+The hiPhive step alone moves it to +2.35 THz.
+This workflow now runs neither step, so more materials have `has_imaginary_modes=True` than with earlier versions.
+A QHA flow with the pheasy `PhononMaker` as `phonon_maker` leaves out the volumes with imaginary modes and stops if fewer than 4 remain.
+To keep these volumes, set `ignore_imaginary_modes=True` in the QHA maker.
+```
+
 The anharmonic force constants are written to files in the job folder and are not stored in the output document.
 
 #### hiPhive
