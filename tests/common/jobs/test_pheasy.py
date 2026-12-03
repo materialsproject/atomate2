@@ -251,6 +251,18 @@ def test_run_harmonic_fit(monkeypatch):
     assert "--rasr" not in " ".join(calls[-1][0])
 
     calls.clear()
+    _run_harmonic_fit(matrix, 1e-3, 5, use_lasso=True, random_seed=103, dipole=True)
+    assert " ".join(calls[1][0]).endswith("-c --rasr BHH --nac 3")
+    assert "--rasr BHH --nac 3 --ndata 5" in " ".join(calls[-1][0])
+
+    calls.clear()
+    _run_harmonic_fit(
+        matrix, 1e-3, 5, use_lasso=True, random_seed=103, rasr=None, dipole=True
+    )
+    assert "--nac" not in " ".join(calls[1][0])
+    assert "--nac" not in " ".join(calls[-1][0])
+
+    calls.clear()
     work_dir = Path("fit_dir")
     _run_harmonic_fit(
         matrix, 1e-3, 3, use_lasso=False, random_seed=103, work_dir=work_dir
@@ -337,6 +349,109 @@ def test_fit_harmonic_force_constants_fallback(
     assert kept == expected_rasr
     assert seen == expected_calls
     assert Path("FORCE_CONSTANTS").read_text() == f"fc_{expected_rasr or 'ASR'}"
+
+
+def test_fit_harmonic_force_constants_dipole_order(tmp_dir, monkeypatch):
+    """With dipole, BHH and BH are each tried first with the dipole-dipole term."""
+    for name in ("POSCAR", "SPOSCAR", "disp_matrix.npy", "force_matrix.npy"):
+        Path(name).write_text("stub")
+    Path("born.fmt").write_text("born")
+
+    seen = []
+
+    def fake_fit(*_args, work_dir, rasr, dipole, **_kwargs):
+        seen.append((rasr, dipole))
+        assert (work_dir / "born.fmt").read_text() == "born"
+        (work_dir / "FORCE_CONSTANTS").write_text(f"fc_{rasr}_{dipole}")
+
+    def fake_errors(fc_file, *_args):
+        # only the BH fit without the dipole term is within the limits
+        return (
+            (0.01, 0.002)
+            if fc_file.read_text() in ("fc_None_False", "fc_BH_False")
+            else (0.1, 0.02)
+        )
+
+    monkeypatch.setattr(pheasy_jobs, "_run_harmonic_fit", fake_fit)
+    monkeypatch.setattr(pheasy_jobs, "_force_fit_errors", fake_errors)
+
+    kept = _fit_harmonic_force_constants(
+        phonon=None,
+        supercell_matrix=np.eye(3, dtype=int),
+        symprec=1e-3,
+        num_har=5,
+        use_lasso=True,
+        random_seed=103,
+        disps=np.zeros((1, 1, 3)),
+        forces=np.zeros((1, 1, 3)),
+        dipole=True,
+    )
+
+    assert kept == "BH"
+    assert seen == [
+        (None, False),
+        ("BHH", True),
+        ("BHH", False),
+        ("BH", True),
+        ("BH", False),
+    ]
+    assert Path("FORCE_CONSTANTS").read_text() == "fc_BH_False"
+
+
+def test_dipole_fit_polar_crystal(tmp_dir, caplog):
+    """Wurtzite AlN with Born charges keeps the BHH fit with the dipole-dipole term.
+
+    The Born charges and dielectric tensor are close to those of AlN, but the
+    forces come from EMT. The test therefore checks which fit is kept and its
+    error, not the physics of AlN.
+    """
+    structure = AseAtomsAdaptor.get_structure(bulk("AlN", "wurtzite", a=3.11, c=4.98))
+    common = {**COMMON_KWARGS, "supercell_matrix": [[2, 0, 0], [0, 2, 0], [0, 0, 2]]}
+    kwargs = {
+        **common,
+        "cal_anhar_fcs": False,
+        "fcs_cutoff_radius": FCS_CUTOFF_RADIUS,
+    }
+    job = generate_phonon_displacements(
+        structure=structure,
+        num_displaced_supercells=0,
+        displacement_anhar=0.03,
+        num_disp_anhar=0,
+        **kwargs,
+    )
+    responses = run_locally(job, create_folders=True, ensure_success=True)
+    z_al = np.diag([2.6, 2.6, 2.7])
+    born = [
+        (z_al if site.specie.symbol == "Al" else -z_al).tolist() for site in structure
+    ]
+    job = generate_frequencies_eigenvectors(
+        structure=structure,
+        displacement_data=_emt_displacement_data(responses[job.uuid][1].output),
+        born=born,
+        epsilon_static=np.diag([4.3, 4.3, 4.5]).tolist(),
+        # the EMT forces of AlN are not those of a real polar crystal, so this
+        # test uses a looser error limit for the fits with rotational sum rules
+        max_relative_error_ratio=3,
+        **FIT_KWARGS,
+        **kwargs,
+    )
+    with caplog.at_level("INFO", logger="atomate2.common.jobs.pheasy"):
+        run_locally(job, create_folders=True, ensure_success=True)
+    assert "Kept harmonic BHH with dipole fit" in caplog.text
+
+    (fit_dir,) = (path.parent for path in Path.cwd().glob("job_*/born.fmt"))
+    born_fmt = np.loadtxt(fit_dir / "born.fmt")
+    assert born_fmt.shape == (15, 3)
+    assert np.allclose(born_fmt[:3], np.diag([4.3, 4.3, 4.5]), atol=1e-6)
+
+    phonon = _generate_phonon_object(structure, **common)
+    sigma, _ = _force_fit_errors(
+        fit_dir / "FORCE_CONSTANTS",
+        phonon,
+        np.load(fit_dir / "disp_matrix.npy"),
+        np.load(fit_dir / "force_matrix.npy"),
+    )
+    assert sigma == pytest.approx(0.0499, abs=2e-3)
 
 
 def test_force_fit_errors(tmp_dir):

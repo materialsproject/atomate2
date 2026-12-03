@@ -367,7 +367,7 @@ The `pheasy` extra, `pip install "atomate2[pheasy]"`, installs phonopy.
 The pheasy package is not in the extra, since PyPI does not accept git URLs in extras.
 Install it from git, at the commit atomate2 is tested with:
 ```
-pip install "pheasy @ git+https://gitlab.com/hpsahasrabuddhe/pheasy.git@9f24162a4ed0f0ab8911d382fd2617944aade55d"
+pip install "pheasy @ git+https://gitlab.com/hpsahasrabuddhe/pheasy.git@c881dff4e66a0faa8fa2eff1dd287fac0e4fe613"
 ```
 From a clone of atomate2, `pip install ".[pheasy]" --group pheasy` installs the extra and pheasy in one step. This needs pip 25.1 or newer.
 The pheasy release on PyPI lacks options this workflow uses, so do not install it with `pip install pheasy`.
@@ -406,6 +406,12 @@ The harmonic and anharmonic LASSO fits are seeded, so that repeated runs give th
 Both LASSO fits run with `--tol 1e-8`, since pheasy's default of `1e-4` leaves the fit unconverged, and refits on different machines then differ.
 Harmonic force constants from earlier atomate2 versions can therefore differ, mostly in soft low-frequency modes.
 The harmonic fit enforces Born-Huang and Huang conditions (`--rasr BHH`) in both the null-space (`-c`) and fit (`-f`) steps, falling back to Born-Huang (`BH`) and then translational invariance only (`ASR`) if the relative force error exceeds `max(1.5 * sigma_asr, 1e-4)` (`max_relative_error_ratio`) or, when the ASR baseline is below `0.01` eV/Å (`max_force_rmse`), if the force RMSE reaches `0.01` eV/Å.
+With the non-analytical correction (NAC), BHH and BH are each tried first with the dipole-dipole term in these conditions ([Lin, Poncé, and Marzari](https://doi.org/10.1038/s41524-022-00920-6), pheasy `--nac 3`), so the order is BHH with the dipole term, BHH, BH with the dipole term, and BH, before falling back to ASR.
+The Materials Project's Harmonic Phonon Database uses the same order with one more set after the first.
+That set imposes BHH with the dipole term in the Born-Huang conditions only, and 0.05% of its entries keep it.
+pheasy cannot impose this set, so it is left out.
+The pinned pheasy also builds the Born-Huang and Huang null space with the dense RREF, as pheasy 0.0.2 did.
+Because of the dipole term and the dense RREF, BHH and BH fits can differ from those of earlier atomate2 versions.
 
 ```{note}
 Breaking change: earlier atomate2 versions changed the harmonic force constants when the band structure had imaginary modes.

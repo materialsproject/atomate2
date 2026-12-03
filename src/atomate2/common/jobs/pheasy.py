@@ -6,6 +6,7 @@ planned.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import numbers
 import re
@@ -44,6 +45,7 @@ from atomate2.common.jobs.phonons import (
     _run_band_structure_and_plot,
     _run_total_dos_and_plot,
 )
+from atomate2.common.schemas.cte import _expand_born_to_unitcell
 from atomate2.common.schemas.phonons import (
     _get_thermal_displacement_data,
     _set_nac_params,
@@ -118,13 +120,10 @@ def _run_cluster_and_null_space(
     base: str,
     clusters: str,
     work_dir: Path | str | None,
-    rasr: str | None = None,
+    null_space_options: str = "",
 ) -> None:
     """Build the clusters and orbits (-s) and the null space (-c) with pheasy."""
-    null_space = f"{base} -c"
-    if rasr is not None:
-        null_space += f" --rasr {rasr}"
-    for cmd in (f"{base} -s {clusters}", null_space):
+    for cmd in (f"{base} -s {clusters}", f"{base} -c{null_space_options}"):
         subprocess.run(shlex.split(cmd), cwd=work_dir, check=True)
 
 
@@ -360,6 +359,7 @@ def _run_harmonic_fit(
     random_seed: int | None,
     work_dir: Path | None = None,
     rasr: str | None = "BHH",
+    dipole: bool = False,
 ) -> None:
     """
     Fit the second-order force constants with pheasy.
@@ -386,8 +386,15 @@ def _run_harmonic_fit(
     rasr: str or None
         Rotational sum rule passed to pheasy via --rasr in -c and -f
         ("BHH", "BH", or None for translational invariance only).
+    dipole: bool
+        Add the dipole-dipole term to the rasr conditions (pheasy --nac 3).
+        Ignored if rasr is None. pheasy reads the dielectric tensor and the Born
+        charges from born.fmt in work_dir.
     """
     base = _get_pheasy_command(supercell_matrix, symprec, 2)
+    rules = ""
+    if rasr is not None:
+        rules = f" --rasr {rasr}" + (" --nac 3" if dipole else "")
     fit = f"{base} -f --full_ifc"
     if use_lasso:
         # with pheasy's default --tol of 1e-4 the fit does not converge, and the
@@ -395,14 +402,12 @@ def _run_harmonic_fit(
         fit += " -l LASSO --std --tol 1e-8"
         if random_seed is not None:
             fit += f" --seed {int(random_seed)}"
-    if rasr is not None:
-        fit += f" --rasr {rasr}"
-    fit += (
+    fit += rules + (
         f" --ndata {int(num_har)} "
         f"--force_matrix_file {_DEFAULT_FILE_PATHS['harmonic_force_matrix']}"
     )
 
-    _run_cluster_and_null_space(base, "--nbody 2", work_dir, rasr=rasr)
+    _run_cluster_and_null_space(base, "--nbody 2", work_dir, null_space_options=rules)
     commands = [
         # sensing matrix from the displacement matrix
         (
@@ -447,12 +452,14 @@ def _fit_harmonic_force_constants(
     forces: np.ndarray,
     max_relative_error_ratio: float = 1.5,
     max_force_rmse: float = 0.01,
+    dipole: bool = False,
 ) -> str | None:
     """
     Fit harmonic force constants with BHH, BH, or ASR and keep the strongest valid fit.
 
     Fits an ASR baseline (translational invariance only), then tries BHH
     (Born-Huang and Huang) and BH (Born-Huang) in isolated temporary folders.
+    With dipole, each of them is first tried with the dipole-dipole term.
     The first rotational-sum-rule fit whose relative force error is within
     max(max_relative_error_ratio * sigma_asr, 1e-4) and (when the ASR baseline
     itself is below max_force_rmse) whose force RMSE is below max_force_rmse
@@ -481,22 +488,28 @@ def _fit_harmonic_force_constants(
         Maximum allowed ratio of candidate to ASR relative force error.
     max_force_rmse: float
         Maximum allowed force RMSE in eV/Å.
+    dipole: bool
+        Also try the rotational sum rules with the dipole-dipole term. Needs
+        born.fmt in the current folder.
 
     Returns
     -------
     str or None
-        Rotational sum rule of the kept fit ("BHH", "BH", or None for ASR).
+        Rotational sum rule of the kept fit ("BHH", "BH", or None for ASR). The
+        value does not show whether the fit has the dipole term.
     """
     input_files = (
         "POSCAR",
         "SPOSCAR",
         _DEFAULT_FILE_PATHS["harmonic_displacements"],
         _DEFAULT_FILE_PATHS["harmonic_force_matrix"],
-    )
+    ) + (("born.fmt",) if dipole else ())
     fc_name = _DEFAULT_FILE_PATHS["force_constants"]
     dest_fc = Path(fc_name)
 
-    def _run_candidate(work_dir: Path, rasr: str | None) -> tuple[float, float]:
+    def _run_candidate(
+        work_dir: Path, rasr: str | None, with_dipole: bool = False
+    ) -> tuple[float, float]:
         for filename in input_files:
             shutil.copy(filename, work_dir / filename)
         _run_harmonic_fit(
@@ -507,6 +520,7 @@ def _fit_harmonic_force_constants(
             random_seed,
             work_dir=work_dir,
             rasr=rasr,
+            dipole=with_dipole,
         )
         return _force_fit_errors(work_dir / fc_name, phonon, disps, forces)
 
@@ -520,19 +534,19 @@ def _fit_harmonic_force_constants(
         kept_rasr: str | None = None
         kept_sigma, kept_rmse = sigma_asr, rmse_asr
         sigma_limit = max(max_relative_error_ratio * sigma_asr, 1e-4)
-        for rasr in ("BHH", "BH"):
-            cand_dir = tmp_path / rasr.lower()
+        dipole_options = (True, False) if dipole else (False,)
+        for rasr, with_dipole in itertools.product(("BHH", "BH"), dipole_options):
+            label = f"{rasr} with dipole" if with_dipole else rasr
+            cand_dir = tmp_path / label.replace(" with ", "_").lower()
             cand_dir.mkdir()
             try:
-                sigma, rmse = _run_candidate(cand_dir, rasr=rasr)
+                sigma, rmse = _run_candidate(cand_dir, rasr, with_dipole)
             except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-                logger.warning(
-                    "Harmonic pheasy fit with --rasr %s failed: %s", rasr, exc
-                )
+                logger.warning("Harmonic pheasy fit with %s failed: %s", label, exc)
                 continue
             rmse_ok = rmse < max_force_rmse if rmse_asr < max_force_rmse else True
             if sigma <= sigma_limit and rmse_ok:
-                kept_label, kept_rasr, kept_dir = rasr, rasr, cand_dir
+                kept_label, kept_rasr, kept_dir = label, rasr, cand_dir
                 kept_sigma, kept_rmse = sigma, rmse
                 break
 
@@ -1024,6 +1038,13 @@ def generate_frequencies_eigenvectors(
         code,
         is_symmetry=kwargs.get("symmetrize_born", True),
     )
+    # With the NAC, the harmonic fit also tries the rotational sum rules with
+    # the dipole-dipole term. pheasy reads the dielectric tensor and the Born
+    # charges of every atom of POSCAR from born.fmt.
+    dipole = phonon.nac_params is not None
+    if dipole:
+        borns_unitcell = _expand_born_to_unitcell(phonon).reshape(-1, 3)
+        np.savetxt("born.fmt", np.vstack([epsilon, borns_unitcell]))
 
     # LASSO for the random displacements, least squares otherwise
     use_lasso = len(phonon.displacements) > 3
@@ -1046,6 +1067,7 @@ def generate_frequencies_eigenvectors(
         forces=dataset_forces_array_disp[:num_har, :, :],
         max_relative_error_ratio=kwargs.get("max_relative_error_ratio", 1.5),
         max_force_rmse=kwargs.get("max_force_rmse", 0.01),
+        dipole=dipole,
     )
 
     fc_file = Path(_DEFAULT_FILE_PATHS["force_constants"])
