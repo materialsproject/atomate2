@@ -1,0 +1,8 @@
+CTEMaker
+========
+
+.. currentmodule:: atomate2.forcefields.flows.cte
+
+.. autoclass:: CTEMaker
+   :show-inheritance:
+   :members:

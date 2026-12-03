@@ -1,0 +1,68 @@
+atomate2.common.jobs.pheasy
+===========================
+
+.. automodule:: atomate2.common.jobs.pheasy
+
+   
+
+
+
+   .. rubric:: Functions
+
+   .. autosummary::
+      :toctree:
+      :nosignatures:
+   
+      generate_frequencies_eigenvectors
+      generate_phonon_displacements
+      get_supercell_size
+
+
+
+
+
+   
+      
+   
+   
+      
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+   
+
+
+   .. rubric:: Classes
+
+   .. autosummary::
+      :toctree:
+      :nosignatures:
+   
+      ANGSTROM_TO_BOHR
+      TYPE_CHECKING
+
+

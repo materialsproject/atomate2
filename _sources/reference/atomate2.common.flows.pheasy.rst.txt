@@ -1,0 +1,41 @@
+atomate2.common.flows.pheasy
+============================
+
+.. automodule:: atomate2.common.flows.pheasy
+
+   
+
+
+
+
+
+
+
+   
+      
+   
+   
+      
+   
+   
+      
+   
+   
+   
+   
+   
+   
+   
+
+
+   .. rubric:: Classes
+
+   .. autosummary::
+      :toctree:
+      :nosignatures:
+   
+      BasePhononMaker
+      SUPPORTED_CODES
+      TYPE_CHECKING
+
+

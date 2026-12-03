@@ -1,0 +1,6 @@
+TYPE\_CHECKING
+==============
+
+.. currentmodule:: atomate2.vasp.flows.pheasy
+
+.. autodata:: TYPE_CHECKING

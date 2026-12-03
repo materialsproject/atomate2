@@ -363,11 +363,11 @@ See the [notes on MACE-Field](forcefields.md#mace-field-notes).
 #### Pheasy
 
 Alternatively, users can accelerate the calculation of interatomic force constants using the machine-learning-based [Pheasy code](https://doi.org/10.48550/arXiv.2508.01020).
-The `pheasy` extra, `pip install "atomate2[pheasy]"`, installs phonopy and hiPhive.
+The `pheasy` extra, `pip install "atomate2[pheasy]"`, installs phonopy.
 The pheasy package is not in the extra, since PyPI does not accept git URLs in extras.
 Install it from git, at the commit atomate2 is tested with:
 ```
-pip install "pheasy @ git+https://gitlab.com/hpsahasrabuddhe/pheasy.git@9f24162a4ed0f0ab8911d382fd2617944aade55d"
+pip install "pheasy @ git+https://gitlab.com/hpsahasrabuddhe/pheasy.git@4c054baf2abf06a7e002f492004bea3686475222"
 ```
 From a clone of atomate2, `pip install ".[pheasy]" --group pheasy` installs the extra and pheasy in one step. This needs pip 25.1 or newer.
 The pheasy release on PyPI lacks options this workflow uses, so do not install it with `pip install pheasy`.
@@ -405,6 +405,27 @@ If the cross-validated LASSO penalty lands on either end of the search, `10**anh
 The harmonic and anharmonic LASSO fits are seeded, so that repeated runs give the same force constants.
 Both LASSO fits run with `--tol 1e-8`, since pheasy's default of `1e-4` leaves the fit unconverged, and refits on different machines then differ.
 Harmonic force constants from earlier atomate2 versions can therefore differ, mostly in soft low-frequency modes.
+The harmonic fit enforces Born-Huang and Huang conditions (`--rasr BHH`) in both the null-space (`-c`) and fit (`-f`) steps, falling back to Born-Huang (`BH`) and then translational invariance only (`ASR`) if the relative force error exceeds `max(1.5 * sigma_asr, 1e-4)` (`max_relative_error_ratio`) or, when the ASR baseline is below `0.01` eV/Å (`max_force_rmse`), if the force RMSE reaches `0.01` eV/Å.
+With the non-analytical correction (NAC), BHH and BH are each tried first with the dipole-dipole term in these conditions ([Lin, Poncé, and Marzari](https://doi.org/10.1038/s41524-022-00920-6), pheasy `--nac 3`), so the order is BHH with the dipole term, BHH, BH with the dipole term, and BH, before falling back to ASR.
+Version 1.2 of the Materials Project's Harmonic Phonon Database uses the same order with one more set after the first.
+That set imposes BHH with the dipole term in the Born-Huang conditions only, and 0.05% of its entries keep it.
+pheasy cannot impose this set, so it is left out.
+The pinned pheasy also builds the Born-Huang and Huang null space with the dense RREF, as pheasy 0.0.2 did.
+Because of the dipole term and the dense RREF, BHH and BH fits can differ from those of earlier atomate2 versions.
+
+```{note}
+Breaking change: earlier atomate2 versions changed the harmonic force constants when the band structure had imaginary modes.
+First, hiPhive enforced the Huang and Born-Huang rotational sum rules.
+This step dropped the interactions longer than the largest cutoff the supercell allows.
+If imaginary modes remained, pheasy refit the force constants with a 10 Å cutoff for the second order.
+Both steps remove long-range interactions, so they can also remove real soft modes.
+For PbTiO3 (mp-19845) in the Materials Project's Harmonic Phonon Database, the soft optical mode at Gamma is at -4.40 THz in the uncut fit and at -4.58 THz in PhononDB.
+The hiPhive step alone moves it to +2.35 THz.
+This workflow now runs neither step, so more materials have `has_imaginary_modes=True` than with earlier versions.
+A QHA flow with the pheasy `PhononMaker` as `phonon_maker` leaves out the volumes with imaginary modes and stops if fewer than 4 remain.
+To keep these volumes, set `ignore_imaginary_modes=True` in the QHA maker.
+```
+
 The anharmonic force constants are written to files in the job folder and are not stored in the output document.
 
 #### hiPhive
