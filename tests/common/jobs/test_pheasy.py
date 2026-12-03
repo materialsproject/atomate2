@@ -351,17 +351,33 @@ def test_fit_harmonic_force_constants_fallback(
     assert Path("FORCE_CONSTANTS").read_text() == f"fc_{expected_rasr or 'ASR'}"
 
 
-def test_fit_harmonic_force_constants_dipole_order(tmp_dir, monkeypatch):
-    """With dipole, BHH and BH are each tried first with the dipole-dipole term."""
+@pytest.mark.parametrize(
+    ("born", "expected_calls"),
+    [
+        (
+            True,
+            [(None, False), ("BHH", True), ("BHH", False), ("BH", True), ("BH", False)],
+        ),
+        (False, [(None, False), ("BHH", False), ("BH", False)]),
+    ],
+)
+def test_fit_harmonic_force_constants_dipole_order(
+    tmp_dir, monkeypatch, born, expected_calls
+):
+    """With dipole, BHH and BH are each tried first with the dipole-dipole term.
+
+    Without born.fmt, the fits with the dipole-dipole term are skipped.
+    """
     for name in ("POSCAR", "SPOSCAR", "disp_matrix.npy", "force_matrix.npy"):
         Path(name).write_text("stub")
-    Path("born.fmt").write_text("born")
+    if born:
+        Path("born.fmt").write_text("born")
 
     seen = []
 
     def fake_fit(*_args, work_dir, rasr, dipole, **_kwargs):
         seen.append((rasr, dipole))
-        assert (work_dir / "born.fmt").read_text() == "born"
+        assert (work_dir / "born.fmt").exists() == dipole
         (work_dir / "FORCE_CONSTANTS").write_text(f"fc_{rasr}_{dipole}")
 
     def fake_errors(fc_file, *_args):
@@ -388,13 +404,7 @@ def test_fit_harmonic_force_constants_dipole_order(tmp_dir, monkeypatch):
     )
 
     assert kept == "BH"
-    assert seen == [
-        (None, False),
-        ("BHH", True),
-        ("BHH", False),
-        ("BH", True),
-        ("BH", False),
-    ]
+    assert seen == expected_calls
     assert Path("FORCE_CONSTANTS").read_text() == "fc_BH_False"
 
 

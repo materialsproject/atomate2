@@ -490,7 +490,8 @@ def _fit_harmonic_force_constants(
         Maximum allowed force RMSE in eV/Å.
     dipole: bool
         Also try the rotational sum rules with the dipole-dipole term. Needs
-        born.fmt in the current folder.
+        born.fmt in the current folder. Without it, the fits with the dipole
+        term fail and are skipped with a warning.
 
     Returns
     -------
@@ -503,14 +504,14 @@ def _fit_harmonic_force_constants(
         "SPOSCAR",
         _DEFAULT_FILE_PATHS["harmonic_displacements"],
         _DEFAULT_FILE_PATHS["harmonic_force_matrix"],
-    ) + (("born.fmt",) if dipole else ())
+    )
     fc_name = _DEFAULT_FILE_PATHS["force_constants"]
     dest_fc = Path(fc_name)
 
     def _run_candidate(
         work_dir: Path, rasr: str | None, with_dipole: bool = False
     ) -> tuple[float, float]:
-        for filename in input_files:
+        for filename in input_files + (("born.fmt",) if with_dipole else ()):
             shutil.copy(filename, work_dir / filename)
         _run_harmonic_fit(
             supercell_matrix,
