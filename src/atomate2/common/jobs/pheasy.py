@@ -453,7 +453,7 @@ def _fit_harmonic_force_constants(
     max_relative_error_ratio: float = 1.5,
     max_force_rmse: float = 0.01,
     dipole: bool = False,
-) -> str | None:
+) -> str:
     """
     Fit harmonic force constants with BHH, BH, or ASR and keep the strongest valid fit.
 
@@ -495,9 +495,8 @@ def _fit_harmonic_force_constants(
 
     Returns
     -------
-    str or None
-        Rotational sum rule of the kept fit ("BHH", "BH", or None for ASR). The
-        value does not show whether the fit has the dipole term.
+    str
+        Label of the kept fit, for example "BHH with dipole", "BH", or "ASR".
     """
     input_files = (
         "POSCAR",
@@ -532,7 +531,6 @@ def _fit_harmonic_force_constants(
         sigma_asr, rmse_asr = _run_candidate(asr_dir, rasr=None)
 
         kept_label, kept_dir = "ASR", asr_dir
-        kept_rasr: str | None = None
         kept_sigma, kept_rmse = sigma_asr, rmse_asr
         sigma_limit = max(max_relative_error_ratio * sigma_asr, 1e-4)
         dipole_options = (True, False) if dipole else (False,)
@@ -547,7 +545,7 @@ def _fit_harmonic_force_constants(
                 continue
             rmse_ok = rmse < max_force_rmse if rmse_asr < max_force_rmse else True
             if sigma <= sigma_limit and rmse_ok:
-                kept_label, kept_rasr, kept_dir = label, rasr, cand_dir
+                kept_label, kept_dir = label, cand_dir
                 kept_sigma, kept_rmse = sigma, rmse
                 break
 
@@ -571,7 +569,7 @@ def _fit_harmonic_force_constants(
         sigma_asr,
         rmse_asr,
     )
-    return kept_rasr
+    return kept_label
 
 
 def _run_anharmonic_fit(

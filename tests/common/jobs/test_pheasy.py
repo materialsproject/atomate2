@@ -279,7 +279,7 @@ def test_run_harmonic_fit(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("metrics", "expected_rasr", "expected_calls"),
+    ("metrics", "expected_label", "expected_calls"),
     [
         (
             {None: (0.01, 0.002), "BHH": (0.012, 0.003), "BH": (0.011, 0.002)},
@@ -298,7 +298,7 @@ def test_run_harmonic_fit(monkeypatch):
         ),
         (
             {None: (0.01, 0.002), "BHH": (0.012, 0.02), "BH": (0.02, 0.004)},
-            None,
+            "ASR",
             [None, "BHH", "BH"],
         ),
         (
@@ -314,7 +314,7 @@ def test_run_harmonic_fit(monkeypatch):
     ],
 )
 def test_fit_harmonic_force_constants_fallback(
-    tmp_dir, monkeypatch, metrics, expected_rasr, expected_calls
+    tmp_dir, monkeypatch, metrics, expected_label, expected_calls
 ):
     """Select BHH, BH, or ASR based on relative error ratio and force RMSE."""
     for name in ("POSCAR", "SPOSCAR", "disp_matrix.npy", "force_matrix.npy"):
@@ -346,23 +346,24 @@ def test_fit_harmonic_force_constants_fallback(
         forces=np.zeros((1, 1, 3)),
     )
 
-    assert kept == expected_rasr
+    assert kept == expected_label
     assert seen == expected_calls
-    assert Path("FORCE_CONSTANTS").read_text() == f"fc_{expected_rasr or 'ASR'}"
+    assert Path("FORCE_CONSTANTS").read_text() == f"fc_{expected_label}"
 
 
 @pytest.mark.parametrize(
-    ("born", "expected_calls"),
+    ("born", "expected_calls", "expected_label"),
     [
         (
             True,
-            [(None, False), ("BHH", True), ("BHH", False), ("BH", True), ("BH", False)],
+            [(None, False), ("BHH", True), ("BHH", False), ("BH", True)],
+            "BH with dipole",
         ),
-        (False, [(None, False), ("BHH", False), ("BH", False)]),
+        (False, [(None, False), ("BHH", False), ("BH", False)], "BH"),
     ],
 )
 def test_fit_harmonic_force_constants_dipole_order(
-    tmp_dir, monkeypatch, born, expected_calls
+    tmp_dir, monkeypatch, born, expected_calls, expected_label
 ):
     """With dipole, BHH and BH are each tried first with the dipole-dipole term.
 
@@ -381,10 +382,10 @@ def test_fit_harmonic_force_constants_dipole_order(
         (work_dir / "FORCE_CONSTANTS").write_text(f"fc_{rasr}_{dipole}")
 
     def fake_errors(fc_file, *_args):
-        # only the BH fit without the dipole term is within the limits
+        # only the BH fits are within the limits
         return (
             (0.01, 0.002)
-            if fc_file.read_text() in ("fc_None_False", "fc_BH_False")
+            if fc_file.read_text() in ("fc_None_False", "fc_BH_True", "fc_BH_False")
             else (0.1, 0.02)
         )
 
@@ -403,9 +404,9 @@ def test_fit_harmonic_force_constants_dipole_order(
         dipole=True,
     )
 
-    assert kept == "BH"
+    assert kept == expected_label
     assert seen == expected_calls
-    assert Path("FORCE_CONSTANTS").read_text() == "fc_BH_False"
+    assert Path("FORCE_CONSTANTS").read_text() == f"fc_BH_{born}"
 
 
 def test_dipole_fit_polar_crystal(tmp_dir, caplog):
