@@ -367,7 +367,7 @@ The `pheasy` extra, `pip install "atomate2[pheasy]"`, installs phonopy.
 The pheasy package is not in the extra, since PyPI does not accept git URLs in extras.
 Install it from git, at the commit atomate2 is tested with:
 ```
-pip install "pheasy @ git+https://gitlab.com/hpsahasrabuddhe/pheasy.git@c881dff4e66a0faa8fa2eff1dd287fac0e4fe613"
+pip install "pheasy @ git+https://gitlab.com/hpsahasrabuddhe/pheasy.git@4c054baf2abf06a7e002f492004bea3686475222"
 ```
 From a clone of atomate2, `pip install ".[pheasy]" --group pheasy` installs the extra and pheasy in one step. This needs pip 25.1 or newer.
 The pheasy release on PyPI lacks options this workflow uses, so do not install it with `pip install pheasy`.

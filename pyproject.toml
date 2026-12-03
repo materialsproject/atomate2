@@ -163,12 +163,13 @@ mace-field = [
     "mace-torch @ git+https://github.com/mdi-group/mace-field.git@45d5c5fa7b40a155855b3d155df1760e36849e64",
 ]
 # The pheasy fork branch is pheasy's develop branch plus cplin/pheasy!7 (the
-# dipole-dipole term in the Born-Huang and Huang conditions) and cplin/pheasy!10
-# (the dense RREF for these conditions). It is a dependency group, since PyPI
-# does not accept git URLs in extras. Move it back to the pheasy extra once a
-# pheasy release on PyPI has these changes.
+# dipole-dipole term in the Born-Huang and Huang conditions), cplin/pheasy!8
+# (ASE newer than 3.22.1), and cplin/pheasy!10 (the dense RREF for these
+# conditions). It is a dependency group, since PyPI does not accept git URLs in
+# extras. Move it back to the pheasy extra once a pheasy release on PyPI has
+# these changes.
 pheasy = [
-    "pheasy @ git+https://gitlab.com/hpsahasrabuddhe/pheasy.git@c881dff4e66a0faa8fa2eff1dd287fac0e4fe613",
+    "pheasy @ git+https://gitlab.com/hpsahasrabuddhe/pheasy.git@4c054baf2abf06a7e002f492004bea3686475222",
 ]
 tests = [
     "fireworks==2.1.4",
