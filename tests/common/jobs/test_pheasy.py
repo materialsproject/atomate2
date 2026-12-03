@@ -446,11 +446,11 @@ def test_dipole_fit_polar_crystal(tmp_dir, caplog):
         **FIT_KWARGS,
         **kwargs,
     )
+    fit_dir = Path("frequencies").resolve()
     with caplog.at_level("INFO", logger="atomate2.common.jobs.pheasy"):
-        run_locally(job, create_folders=True, ensure_success=True)
+        run_locally(job, root_dir=fit_dir, ensure_success=True)
     assert "Kept harmonic BHH with dipole fit" in caplog.text
 
-    (fit_dir,) = (path.parent for path in Path.cwd().glob("job_*/born.fmt"))
     born_fmt = np.loadtxt(fit_dir / "born.fmt")
     assert born_fmt.shape == (15, 3)
     assert np.allclose(born_fmt[:3], np.diag([4.3, 4.3, 4.5]), atol=1e-6)
