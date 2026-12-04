@@ -4,6 +4,8 @@ Forces come from ASE's EMT potential, so the jobs run end to end without any
 DFT reference data.
 """
 
+import math
+import subprocess
 import warnings
 from pathlib import Path
 
@@ -13,23 +15,23 @@ import pytest
 from ase.build import bulk
 from ase.calculators.emt import EMT
 from jobflow import run_locally
-from phonopy.file_IO import parse_FORCE_CONSTANTS
+from phonopy.file_IO import parse_FORCE_CONSTANTS, write_FORCE_CONSTANTS
+from phonopy.harmonic.force_constants import full_fc_to_compact_fc
 from pymatgen.core import Lattice, Structure
 from pymatgen.io.ase import AseAtomsAdaptor
 
 import atomate2.common.jobs.pheasy as pheasy_jobs
 from atomate2.common.jobs.pheasy import (
     _check_lasso_alpha,
+    _fit_harmonic_force_constants,
+    _force_fit_errors,
     _get_num_anharmonic_supercells,
     _get_num_free_fcs,
     _run_harmonic_fit,
     generate_frequencies_eigenvectors,
     generate_phonon_displacements,
 )
-from atomate2.common.jobs.phonons import (
-    _generate_phonon_object,
-    _run_band_structure_and_plot,
-)
+from atomate2.common.jobs.phonons import _generate_phonon_object
 
 # fcs_cutoff_radius in Bohr. 8 Bohr (4.2 A) covers the first two neighbour
 # shells of fcc Cu (2.55 and 3.61 A) and stays inside the 10.8 A supercell.
@@ -135,45 +137,6 @@ def test_harmonic_and_anharmonic_split(tmp_dir, num_displaced_supercells):
     assert not np.allclose(harmonic[0] / 0.01, anharmonic[0] / 0.03)
 
 
-def test_imaginary_mode_refit(tmp_dir, monkeypatch):
-    """The short-cutoff refit reads the matrix files and runs in its own folder."""
-
-    def _report_imaginary_modes(*args, **kwargs):
-        bs_symm_line, _ = _run_band_structure_and_plot(*args, **kwargs)
-        return bs_symm_line, True
-
-    monkeypatch.setattr(
-        pheasy_jobs, "_run_band_structure_and_plot", _report_imaginary_modes
-    )
-    structure = _cu_structure()
-    kwargs = {
-        **COMMON_KWARGS,
-        "supercell_matrix": [[2, 0, 0], [0, 2, 0], [0, 0, 2]],
-        "cal_anhar_fcs": False,
-        "fcs_cutoff_radius": FCS_CUTOFF_RADIUS,
-    }
-
-    job = generate_phonon_displacements(
-        structure=structure,
-        num_displaced_supercells=0,
-        displacement_anhar=0.03,
-        num_disp_anhar=0,
-        **kwargs,
-    )
-    responses = run_locally(job, create_folders=True, ensure_success=True)
-    job = generate_frequencies_eigenvectors(
-        structure=structure,
-        displacement_data=_emt_displacement_data(responses[job.uuid][1].output),
-        **FIT_KWARGS,
-        **kwargs,
-    )
-    run_locally(job, create_folders=True, ensure_success=True)
-
-    (fit_dir,) = (path.parent for path in Path.cwd().glob("job_*/disp_matrix.npy"))
-    refit = fit_dir / "short_cutoff_refit" / "FORCE_CONSTANTS"
-    assert parse_FORCE_CONSTANTS(str(refit)).shape == (32, 32, 3, 3)
-
-
 def test_atom_on_cell_face(tmp_dir):
     """An atom on a cell face must not spoil the harmonic fit.
 
@@ -266,7 +229,7 @@ def test_get_num_anharmonic_supercells(monkeypatch):
 
 
 def test_run_harmonic_fit(monkeypatch):
-    """The pheasy commands of the harmonic fit and of the short-cutoff refit."""
+    """The pheasy commands of the harmonic fit."""
     calls = []
 
     def fake_run(args, cwd, check):
@@ -278,16 +241,33 @@ def test_run_harmonic_fit(monkeypatch):
     _run_harmonic_fit(matrix, 1e-3, 5, use_lasso=True, random_seed=103)
     assert [args[11] for args, _, _ in calls] == ["-s", "-c", "-d", "-f"]
     assert all(cwd is None and check for _, cwd, check in calls)
+    assert "--rasr BHH" in " ".join(calls[1][0])
     fit = " ".join(calls[-1][0])
     assert "-l LASSO --std --tol 1e-8 --seed 103 --rasr BHH --ndata 5" in fit
 
     calls.clear()
-    refit_dir = Path("short_cutoff_refit")
+    _run_harmonic_fit(matrix, 1e-3, 5, use_lasso=True, random_seed=103, rasr=None)
+    assert "--rasr" not in " ".join(calls[1][0])
+    assert "--rasr" not in " ".join(calls[-1][0])
+
+    calls.clear()
+    _run_harmonic_fit(matrix, 1e-3, 5, use_lasso=True, random_seed=103, dipole=True)
+    assert " ".join(calls[1][0]).endswith("-c --rasr BHH --nac 3")
+    assert "--rasr BHH --nac 3 --ndata 5" in " ".join(calls[-1][0])
+
+    calls.clear()
     _run_harmonic_fit(
-        matrix, 1e-3, 3, use_lasso=False, random_seed=103, work_dir=refit_dir, cutoff=10
+        matrix, 1e-3, 5, use_lasso=True, random_seed=103, rasr=None, dipole=True
     )
-    assert all(cwd == refit_dir for _, cwd, _ in calls)
-    assert all("--c2 10.0" in " ".join(args) for args, _, _ in calls)
+    assert "--nac" not in " ".join(calls[1][0])
+    assert "--nac" not in " ".join(calls[-1][0])
+
+    calls.clear()
+    work_dir = Path("fit_dir")
+    _run_harmonic_fit(
+        matrix, 1e-3, 3, use_lasso=False, random_seed=103, work_dir=work_dir
+    )
+    assert all(cwd == work_dir for _, cwd, _ in calls)
     fit = " ".join(calls[-1][0])
     assert "-f --full_ifc --rasr BHH --ndata 3" in fit
     assert "LASSO" not in fit
@@ -296,6 +276,241 @@ def test_run_harmonic_fit(monkeypatch):
     monkeypatch.setattr(pheasy_jobs.SETTINGS, "PHEASY_CMD", "srun -n 1 pheasy")
     _run_harmonic_fit(matrix, 1e-3, 5, use_lasso=True, random_seed=103)
     assert all(args[:4] == ["srun", "-n", "1", "pheasy"] for args, _, _ in calls)
+
+
+@pytest.mark.parametrize(
+    ("metrics", "expected_label", "expected_calls"),
+    [
+        (
+            {None: (0.01, 0.002), "BHH": (0.012, 0.003), "BH": (0.011, 0.002)},
+            "BHH",
+            [None, "BHH"],
+        ),
+        (
+            {None: (0.01, 0.002), "BHH": (0.02, 0.004), "BH": (0.012, 0.003)},
+            "BH",
+            [None, "BHH", "BH"],
+        ),
+        (
+            {None: (0.01, 0.002), "BHH": "error", "BH": (0.012, 0.003)},
+            "BH",
+            [None, "BHH", "BH"],
+        ),
+        (
+            {None: (0.01, 0.002), "BHH": (0.012, 0.02), "BH": (0.02, 0.004)},
+            "ASR",
+            [None, "BHH", "BH"],
+        ),
+        (
+            {None: (0.0, 0.0), "BHH": (1e-6, 1e-7), "BH": (1e-6, 1e-7)},
+            "BHH",
+            [None, "BHH"],
+        ),
+        (
+            {None: (0.05, 0.02), "BHH": (0.05, 0.02), "BH": (0.05, 0.02)},
+            "BHH",
+            [None, "BHH"],
+        ),
+    ],
+)
+def test_fit_harmonic_force_constants_fallback(
+    tmp_dir, monkeypatch, metrics, expected_label, expected_calls
+):
+    """Select BHH, BH, or ASR based on relative error ratio and force RMSE."""
+    for name in ("POSCAR", "SPOSCAR", "disp_matrix.npy", "force_matrix.npy"):
+        Path(name).write_text("stub")
+
+    seen = []
+
+    def fake_fit(*_args, work_dir, rasr, **_kwargs):
+        seen.append(rasr)
+        if metrics[rasr] == "error":
+            raise subprocess.CalledProcessError(1, ["pheasy"])
+        (work_dir / "FORCE_CONSTANTS").write_text(f"fc_{rasr or 'ASR'}")
+
+    def fake_errors(fc_file, *_args):
+        tag = fc_file.read_text().removeprefix("fc_")
+        return metrics[None if tag == "ASR" else tag]
+
+    monkeypatch.setattr(pheasy_jobs, "_run_harmonic_fit", fake_fit)
+    monkeypatch.setattr(pheasy_jobs, "_force_fit_errors", fake_errors)
+
+    kept = _fit_harmonic_force_constants(
+        phonon=None,
+        supercell_matrix=np.eye(3, dtype=int),
+        symprec=1e-3,
+        num_har=5,
+        use_lasso=True,
+        random_seed=103,
+        disps=np.zeros((1, 1, 3)),
+        forces=np.zeros((1, 1, 3)),
+    )
+
+    assert kept == expected_label
+    assert seen == expected_calls
+    assert Path("FORCE_CONSTANTS").read_text() == f"fc_{expected_label}"
+
+
+@pytest.mark.parametrize(
+    ("born", "expected_calls", "expected_label"),
+    [
+        (
+            True,
+            [(None, False), ("BHH", True), ("BHH", False), ("BH", True)],
+            "BH with dipole",
+        ),
+        (False, [(None, False), ("BHH", False), ("BH", False)], "BH"),
+    ],
+)
+def test_fit_harmonic_force_constants_dipole_order(
+    tmp_dir, monkeypatch, born, expected_calls, expected_label
+):
+    """With dipole, BHH and BH are each tried first with the dipole-dipole term.
+
+    Without born.fmt, the fits with the dipole-dipole term are skipped.
+    """
+    for name in ("POSCAR", "SPOSCAR", "disp_matrix.npy", "force_matrix.npy"):
+        Path(name).write_text("stub")
+    if born:
+        Path("born.fmt").write_text("born")
+
+    seen = []
+
+    def fake_fit(*_args, work_dir, rasr, dipole, **_kwargs):
+        seen.append((rasr, dipole))
+        assert (work_dir / "born.fmt").exists() == dipole
+        (work_dir / "FORCE_CONSTANTS").write_text(f"fc_{rasr}_{dipole}")
+
+    def fake_errors(fc_file, *_args):
+        # only the BH fits are within the limits
+        return (
+            (0.01, 0.002)
+            if fc_file.read_text() in ("fc_None_False", "fc_BH_True", "fc_BH_False")
+            else (0.1, 0.02)
+        )
+
+    monkeypatch.setattr(pheasy_jobs, "_run_harmonic_fit", fake_fit)
+    monkeypatch.setattr(pheasy_jobs, "_force_fit_errors", fake_errors)
+
+    kept = _fit_harmonic_force_constants(
+        phonon=None,
+        supercell_matrix=np.eye(3, dtype=int),
+        symprec=1e-3,
+        num_har=5,
+        use_lasso=True,
+        random_seed=103,
+        disps=np.zeros((1, 1, 3)),
+        forces=np.zeros((1, 1, 3)),
+        dipole=True,
+    )
+
+    assert kept == expected_label
+    assert seen == expected_calls
+    assert Path("FORCE_CONSTANTS").read_text() == f"fc_BH_{born}"
+
+
+def test_dipole_fit_polar_crystal(tmp_dir, caplog):
+    """Wurtzite AlN with Born charges keeps the BHH fit with the dipole-dipole term.
+
+    The Born charges and dielectric tensor are close to those of AlN, but the
+    forces come from EMT. The test therefore checks which fit is kept and its
+    error, not the physics of AlN.
+    """
+    structure = AseAtomsAdaptor.get_structure(bulk("AlN", "wurtzite", a=3.11, c=4.98))
+    common = {**COMMON_KWARGS, "supercell_matrix": [[2, 0, 0], [0, 2, 0], [0, 0, 2]]}
+    kwargs = {
+        **common,
+        "cal_anhar_fcs": False,
+        "fcs_cutoff_radius": FCS_CUTOFF_RADIUS,
+    }
+    job = generate_phonon_displacements(
+        structure=structure,
+        num_displaced_supercells=0,
+        displacement_anhar=0.03,
+        num_disp_anhar=0,
+        **kwargs,
+    )
+    responses = run_locally(job, create_folders=True, ensure_success=True)
+    z_al = np.diag([2.6, 2.6, 2.7])
+    born = [
+        (z_al if site.specie.symbol == "Al" else -z_al).tolist() for site in structure
+    ]
+    job = generate_frequencies_eigenvectors(
+        structure=structure,
+        displacement_data=_emt_displacement_data(responses[job.uuid][1].output),
+        born=born,
+        epsilon_static=np.diag([4.3, 4.3, 4.5]).tolist(),
+        # the EMT forces of AlN are not those of a real polar crystal, so this
+        # test uses a looser error limit for the fits with rotational sum rules
+        max_relative_error_ratio=3,
+        **FIT_KWARGS,
+        **kwargs,
+    )
+    fit_dir = Path("frequencies").resolve()
+    with caplog.at_level("INFO", logger="atomate2.common.jobs.pheasy"):
+        run_locally(job, root_dir=fit_dir, ensure_success=True)
+    assert "Kept harmonic BHH with dipole fit" in caplog.text
+
+    born_fmt = np.loadtxt(fit_dir / "born.fmt")
+    assert born_fmt.shape == (15, 3)
+    assert np.allclose(born_fmt[:3], np.diag([4.3, 4.3, 4.5]), atol=1e-6)
+
+    phonon = _generate_phonon_object(structure, **common)
+    sigma, _ = _force_fit_errors(
+        fit_dir / "FORCE_CONSTANTS",
+        phonon,
+        np.load(fit_dir / "disp_matrix.npy"),
+        np.load(fit_dir / "force_matrix.npy"),
+    )
+    assert sigma == pytest.approx(0.0499, abs=2e-3)
+
+
+def test_force_fit_errors(tmp_dir):
+    """Compute relative L2 error and RMSE for full and compact force constants."""
+    kwargs = {**COMMON_KWARGS, "supercell_matrix": [[2, 0, 0], [0, 2, 0], [0, 0, 2]]}
+    phonon = _generate_phonon_object(_cu_structure(), **kwargs)
+    n_sc = len(phonon.supercell)
+
+    fc = np.zeros((n_sc, n_sc, 3, 3))
+    for idx in range(n_sc):
+        fc[idx, idx] = 2.0 * np.eye(3)
+
+    disps = np.zeros((2, n_sc, 3))
+    disps[0, 0, 0] = 0.01
+    disps[1, 1, 1] = -0.02
+    residual = np.zeros((2, n_sc, 3))
+    residual[0, 0, 0] = 0.004
+    forces = -np.einsum("ijab,njb->nia", fc, disps) + residual
+
+    expected_sigma = float(np.linalg.norm(residual) / np.linalg.norm(forces))
+    expected_rmse = float(np.sqrt(np.mean(residual**2)))
+
+    full_file = Path("FORCE_CONSTANTS_full")
+    write_FORCE_CONSTANTS(fc, filename=full_file)
+    sigma_full, rmse_full = _force_fit_errors(full_file, phonon, disps, forces)
+    assert sigma_full == pytest.approx(expected_sigma, rel=1e-6)
+    assert rmse_full == pytest.approx(expected_rmse, rel=1e-6)
+
+    compact_file = Path("FORCE_CONSTANTS_compact")
+    compact_fc = full_fc_to_compact_fc(phonon.primitive, fc)
+    write_FORCE_CONSTANTS(
+        compact_fc, filename=compact_file, p2s_map=phonon.primitive.p2s_map
+    )
+    sigma_compact, rmse_compact = _force_fit_errors(compact_file, phonon, disps, forces)
+    assert sigma_compact == pytest.approx(expected_sigma, rel=1e-6)
+    assert rmse_compact == pytest.approx(expected_rmse, rel=1e-6)
+
+    zero_sigma, zero_rmse = _force_fit_errors(
+        full_file, phonon, np.zeros_like(disps), np.zeros_like(forces)
+    )
+    assert zero_sigma == 0.0
+    assert zero_rmse == 0.0
+
+    inf_sigma, inf_rmse = _force_fit_errors(
+        full_file, phonon, disps, np.zeros_like(forces)
+    )
+    assert math.isinf(inf_sigma)
+    assert inf_rmse > 0.0
 
 
 def test_check_lasso_alpha(tmp_dir):
