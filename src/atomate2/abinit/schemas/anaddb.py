@@ -17,6 +17,7 @@ from abipy.flowtk.utils import File
 from emmet.core.math import Matrix3D
 from emmet.core.structure import StructureMetadata
 from emmet.core.utils import get_num_formula_units
+from monty.io import zopen
 from pydantic import BaseModel, Field
 from pymatgen.core.structure import Structure
 from pymatgen.phonon.bandstructure import PhononBandStructureSymmLine
@@ -28,6 +29,20 @@ from atomate2.abinit.utils.common import get_event_report
 from atomate2.utils.path import get_uri
 
 logger = logging.getLogger(__name__)
+
+# Printed by anaddb (ddb_get_dielt_zeff) only when the DDB contains the Gamma
+# block with the mixed phonon / electric-field derivatives, i.e. when the Born
+# effective charges are actually computed. Otherwise anaddb writes zeros.
+_BECS_COMPUTED_MARKER = "Dielectric Tensor and Effective Charges"
+
+
+def _becs_computed(log_file: Path) -> bool:
+    """Check in the anaddb log whether the Born effective charges were computed."""
+    if not log_file.exists():
+        return False
+    with zopen(log_file, mode="rt") as f:
+        return any(_BECS_COMPUTED_MARKER in line for line in f)
+
 
 __all__ = ["AnaddbTaskDoc", "OutputDoc"]
 
@@ -69,7 +84,8 @@ class OutputDoc(BaseModel):
     has_imaginary_modes : bool or None
         Whether the structure has imaginary phonon modes.
     born : list[Matrix3D] or None
-        The Born effective charges. Only for symmetrically distinct atoms.
+        The Born effective charges, one tensor per atom. None if they were not
+        computed (no DDE and Gamma phonon perturbations in the DDB).
     """
 
     structure: Structure | None = Field(
@@ -127,8 +143,8 @@ class OutputDoc(BaseModel):
 
     born: list[Matrix3D] | None = Field(
         None,
-        description="Born charges as computed from DFPT. Only for symmetrically "
-        "different atoms",
+        description="Born effective charges from DFPT, one tensor per atom. "
+        "None if they were not computed",
     )
 
     @classmethod
@@ -136,7 +152,7 @@ class OutputDoc(BaseModel):
         cls,
         dir_name: Path | str,
         abinit_anaddb_file: Path | str = "outdata/out_anaddb.nc",
-        abinit_analog_file: Path | str = "run.log",  # noqa: ARG003
+        abinit_analog_file: Path | str = "run.log",
         abinit_phbst_file: Path | str = "outdata/out_PHBST.nc",
         abinit_phdos_file: Path | str = "outdata/out_PHDOS.nc",
     ) -> OutputDoc:
@@ -152,6 +168,7 @@ class OutputDoc(BaseModel):
             Default is "outdata/out_anaddb.nc".
         abinit_analog_file : Path or str
             Path to the main log file of the ANADDB job, relative to dir_name.
+            Used to check whether the Born effective charges were computed.
             Default is "run.log".
         abinit_phbst_file : Path or str
             Path to the phonon band structure file, relative to dir_name.
@@ -167,6 +184,7 @@ class OutputDoc(BaseModel):
         """
         dir_name = Path(dir_name)
         abinit_anaddb_file = dir_name / abinit_anaddb_file
+        abinit_analog_file = dir_name / abinit_analog_file
         abinit_phbst_file = dir_name / abinit_phbst_file
         abinit_phdos_file = dir_name / abinit_phdos_file
 
@@ -219,9 +237,15 @@ class OutputDoc(BaseModel):
             heat_capacities = None
             internal_energies = None
             entropies = None
-        # None if anaddb did not compute the Born effective charges
-        born = abinit_anaddb.becs
-        born = born.values.tolist() if born is not None else None
+        # anaddb always writes becs_cart, filled with zeros when the DDB has no
+        # mixed phonon / electric-field block at Gamma. Store None in that case,
+        # and keep the values (even if zero) when they were actually computed.
+        becs = abinit_anaddb.becs
+        born = (
+            becs.values.tolist()
+            if becs is not None and _becs_computed(abinit_analog_file)
+            else None
+        )
 
         formula_units = get_num_formula_units(structure.composition)
 

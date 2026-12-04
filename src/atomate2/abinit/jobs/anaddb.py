@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import jobflow
 from jobflow import Maker, Response, job
+from monty.serialization import loadfn
 from pymatgen.phonon import PhononBandStructureSymmLine, PhononDos
 
 from atomate2.abinit.files import write_anaddb_input_set
@@ -31,7 +32,60 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["AnaddbDfptDteMaker", "AnaddbMaker", "AnaddbPhBandsDOSMaker", "anaddb_job"]
+__all__ = [
+    "AnaddbDfptDteMaker",
+    "AnaddbMaker",
+    "AnaddbPhBandsDOSMaker",
+    "anaddb_input_needs_becs",
+    "anaddb_job",
+]
+
+
+# anaddb variables that need the Born effective charges, and so the mixed
+# phonon / electric-field (DDE) block at Gamma in the DDB. Defaults are anaddb's.
+_DIEFLAG_NEEDS_BECS = (1, 3, 4)  # frequency-dependent and relaxed-ion tensors
+
+
+def anaddb_input_needs_becs(anaddb_vars: dict) -> bool:
+    """
+    Check whether an anaddb input asks for quantities that need the BECs.
+
+    Parameters
+    ----------
+    anaddb_vars : dict
+        The anaddb input variables.
+
+    Returns
+    -------
+    bool
+        True if the dielectric tensor with the ionic contribution is requested
+        (``dieflag`` 1, 3 or 4), or if the interatomic force constants are
+        computed with the dipole-dipole interaction (``ifcflag`` 1 and
+        ``dipdip`` not 0, the anaddb default).
+    """
+    dieflag = int(anaddb_vars.get("dieflag", 0))
+    ifcflag = int(anaddb_vars.get("ifcflag", 0))
+    dipdip = int(anaddb_vars.get("dipdip", 1))
+    return dieflag in _DIEFLAG_NEEDS_BECS or (ifcflag == 1 and dipdip != 0)
+
+
+def _warn_if_becs_missing(task_doc: AnaddbTaskDoc, directory: Path) -> None:
+    """Warn if the anaddb input needs the BECs but they were not computed."""
+    input_file = directory / "anaddb_input.json"
+    if not input_file.exists() or task_doc.output.born is not None:
+        return
+    anaddb_vars = dict(loadfn(input_file).vars)
+    if anaddb_input_needs_becs(anaddb_vars):
+        logger.warning(
+            "The anaddb input asks for quantities that need the Born effective "
+            "charges (dieflag=%s, ifcflag=%s, dipdip=%s), but the DDB has no "
+            "electric-field (DDE) perturbation at Gamma, so they were not "
+            "computed and anaddb used zero charges. Add a DDE calculation "
+            "(e.g. with_dde=True) or, for metals, set dipdip 0 / dieflag 0.",
+            anaddb_vars.get("dieflag", 0),
+            anaddb_vars.get("ifcflag", 0),
+            anaddb_vars.get("dipdip", 1),
+        )
 
 
 _DATA_OBJECTS = [
@@ -162,6 +216,7 @@ class AnaddbMaker(Maker):
             **self.task_document_kwargs,
         )
         task_doc.task_label = self.name
+        _warn_if_becs_missing(task_doc, Path.cwd())
 
         return Response(output=task_doc)
 
