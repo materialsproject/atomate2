@@ -26,8 +26,7 @@ if TYPE_CHECKING:
     from pymatgen.core.structure import Structure
 
     from atomate2.abinit.sets.anaddb import AnaddbInputGenerator
-    from atomate2.abinit.sets.base import AbinitInputGenerator
-    from atomate2.abinit.sets.merge import MergeInputGenerator
+    from atomate2.abinit.sets.base import AbinitInputGenerator, MergeInputGenerator
 
 __all__ = [
     "del_gzip_files",

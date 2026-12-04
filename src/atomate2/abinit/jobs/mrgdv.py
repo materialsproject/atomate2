@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from jobflow import job
 
 from atomate2.abinit.files import write_mrgdv_input_set
-from atomate2.abinit.jobs.merge import MERGE_DATA_OBJECTS, MergeMaker
+from atomate2.abinit.jobs.base import MERGE_DATA_OBJECTS, MergeMaker
 from atomate2.abinit.run import run_mrgdv
 from atomate2.abinit.schemas.mrgdvdb import MrgdvdbTaskDoc
 from atomate2.abinit.sets.mrgdvdb import MrgdvInputGenerator

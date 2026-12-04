@@ -7,7 +7,7 @@ from typing import ClassVar
 
 from abipy.abio.input_tags import DDE, DTE, PH_Q_PERT
 
-from atomate2.abinit.sets.merge import MergeInputGenerator, MergeInputSet
+from atomate2.abinit.sets.base import MergeInputGenerator, MergeInputSet
 from atomate2.abinit.utils.common import MRGDV_INPUT_FILE_NAME
 
 __all__ = ["MrgdvInputGenerator", "MrgdvInputSet"]
