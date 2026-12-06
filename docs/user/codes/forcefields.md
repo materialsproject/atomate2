@@ -97,12 +97,36 @@ predict_unit_kwargs = calculator_kwargs.pop(
     "predict_unit", _DEFAULT_CALCULATOR_KWARGS[MLFF.FAIRChem]["predict_unit"]
 )
 calculator = FAIRChemCalculator(
-    pretrained_mlip.get_predict_unit(predict_unit_kwargs),
+    pretrained_mlip.get_predict_unit(**predict_unit_kwargs),
     **{k: v for k, v in calculator_kwargs.items() if k != "predict_unit"},
 )
 ```
 
 The default in `atomate2` is the OMat24 model with `uma-s-1p1`.
+
+To use FAIRChem in a workflow, set `force_field_name="FAIRChem"`.
+The `calculator_kwargs` are optional. The values below are the defaults; change them to use another model or task:
+
+```py
+from jobflow import run_locally
+from pymatgen.core import Lattice, Structure
+
+from atomate2.forcefields.jobs import ForceFieldRelaxMaker
+
+structure = Structure.from_spacegroup(
+    "Fm-3m", Lattice.cubic(5.64), ["Na", "Cl"], [[0, 0, 0], [0.5, 0.5, 0.5]]
+).get_primitive_structure()
+
+job = ForceFieldRelaxMaker(
+    force_field_name="FAIRChem",
+    calculator_kwargs={
+        "predict_unit": {"model_name": "uma-s-1p1"},
+        "task_name": "omat",
+    },
+).make(structure)
+
+run_locally(job, create_folders=True)
+```
 
 ## Notes on MACE-Field {#mace-field-notes}
 
