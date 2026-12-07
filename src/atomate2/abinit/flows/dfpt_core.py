@@ -233,11 +233,15 @@ class PhononMaker(DfptFlowMaker):
 
         Without DDE (e.g. metals) the BECs and the dielectric tensor are not
         available, so the dipole-dipole part of the interatomic force
-        constants cannot be computed. A ``dipdip`` set by the user is kept.
+        constants cannot be computed. A ``dipdip`` set by the user (in
+        ``user_abinit_settings`` or ``factory_kwargs``) is kept.
         The anaddb maker is copied, not changed in place.
         """
         generator = getattr(self.anaddb_maker, "input_set_generator", None)
-        if generator is None or "dipdip" in generator.user_abinit_settings:
+        if generator is None or "dipdip" in {
+            **generator.user_abinit_settings,
+            **generator.factory_kwargs,
+        }:
             return
         generator = replace(
             generator,
