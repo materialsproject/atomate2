@@ -191,7 +191,7 @@ docs = [
     "sphinx-copybutton==0.5.2",
     "sphinx==9.1.1",
     "sphinx_design==0.8.0",
-    "jupyterlab==4.6.6",
+    "jupyterlab==4.6.7",
 ]
 
 [tool.setuptools.package-data]
