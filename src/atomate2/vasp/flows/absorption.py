@@ -9,7 +9,8 @@ from pymatgen.core.structure import Structure
 from atomate2.vasp.flows.mp import MPMetaGGADoubleRelaxMaker
 from atomate2.vasp.jobs.absorption import IPAMaker, RPAMaker
 from atomate2.vasp.jobs.base import BaseVaspMaker
-from atomate2.vasp.jobs.mp import MP24StaticMaker
+from atomate2.vasp.jobs.core import StaticMaker
+from atomate2.vasp.sets.core import StaticSetGenerator
 
 
 @dataclass
@@ -20,8 +21,9 @@ class MPAbsorptionMaker(Maker):
     Default WF:
         1. PBEsol pre-relaxation
         2. r2SCAN relax (for double relaxation)
-        3. PBE Static Calculation
-        4. NSCF Optics Calculation
+        3. PBEsol static calculation
+        4. IPA optics calculation (LOPTICS)
+        5. RPA dielectric calculation (ALGO = Chi)
 
     Parameters
     ----------
@@ -41,8 +43,8 @@ class MPAbsorptionMaker(Maker):
     relax_maker: BaseVaspMaker | None = field(default_factory=MPMetaGGADoubleRelaxMaker)
 
     static_maker: BaseVaspMaker = field(
-        default_factory=lambda: MP24StaticMaker(
-            copy_vasp_kwargs={"additional_vasp_files": ("WAVECAR", "CHGCAR")}
+        default_factory=lambda: StaticMaker(
+            input_set_generator=StaticSetGenerator(user_incar_settings={"ENAUG": 1360})
         )
     )
     ipa_maker: BaseVaspMaker = field(default_factory=IPAMaker)
