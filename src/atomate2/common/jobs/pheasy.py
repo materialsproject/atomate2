@@ -6,6 +6,7 @@ planned.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import numbers
 import re
@@ -18,16 +19,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-from ase.io import read as ase_read
 from emmet.core import __version__ as _emmet_core_version
 from emmet.core.phonon import PhononBSDOSDoc
-from hiphive import ClusterSpace, ForceConstantPotential, enforce_rotational_sum_rules
-from hiphive import ForceConstants as HiPhiveForceConstants
-from hiphive.cutoffs import estimate_maximum_cutoff
-from hiphive.utilities import extract_parameters
 from jobflow import job
 from packaging.version import parse as parse_version
 from phonopy.file_IO import parse_FORCE_CONSTANTS
+from phonopy.harmonic.force_constants import compact_fc_to_full_fc
 from phonopy.interface.vasp import write_vasp
 from pymatgen.core import Structure
 from pymatgen.io.phonopy import get_phonopy_structure, get_pmg_structure
@@ -48,6 +45,7 @@ from atomate2.common.jobs.phonons import (
     _run_band_structure_and_plot,
     _run_total_dos_and_plot,
 )
+from atomate2.common.schemas.cte import _expand_born_to_unitcell
 from atomate2.common.schemas.phonons import (
     _get_thermal_displacement_data,
     _set_nac_params,
@@ -57,6 +55,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from emmet.core.math import Matrix3D
+    from phonopy import Phonopy
     from phonopy.structure.atoms import PhonopyAtoms
 
 logger = logging.getLogger(__name__)
@@ -77,7 +76,6 @@ _DEFAULT_FILE_PATHS = {
     "anharmonic_force_matrix": "force_matrix_anhar.npy",
     "website": "phonon_website.json",
     "one_shot_dir": "one_shot",
-    "refit_dir": "short_cutoff_refit",
     "anharmonic_fit_log": "pheasy_anharmonic_fit.log",
 }
 
@@ -119,10 +117,13 @@ def _get_anharmonic_cluster_options(
 
 
 def _run_cluster_and_null_space(
-    base: str, clusters: str, work_dir: Path | str | None
+    base: str,
+    clusters: str,
+    work_dir: Path | str | None,
+    null_space_options: str = "",
 ) -> None:
     """Build the clusters and orbits (-s) and the null space (-c) with pheasy."""
-    for cmd in (f"{base} -s {clusters}", f"{base} -c"):
+    for cmd in (f"{base} -s {clusters}", f"{base} -c{null_space_options}"):
         subprocess.run(shlex.split(cmd), cwd=work_dir, check=True)
 
 
@@ -357,14 +358,16 @@ def _run_harmonic_fit(
     use_lasso: bool,
     random_seed: int | None,
     work_dir: Path | None = None,
-    cutoff: float | None = None,
+    rasr: str | None = "BHH",
+    dipole: bool = False,
 ) -> None:
     """
     Fit the second-order force constants with pheasy.
 
-    pheasy reads POSCAR, SPOSCAR and the harmonic displacement and force
-    matrices in work_dir, and writes FORCE_CONSTANTS there. The rotational sum
-    rule BHH is enforced.
+    pheasy reads POSCAR, SPOSCAR, and the harmonic displacement and force
+    matrices in work_dir, and writes FORCE_CONSTANTS there. When rasr is set,
+    the rotational sum rule is enforced in both the null-space (-c) and fit (-f)
+    steps. When rasr is None, only translational invariance is enforced.
 
     Parameters
     ----------
@@ -380,13 +383,18 @@ def _run_harmonic_fit(
         Seed of the LASSO fit.
     work_dir: Path or None
         Folder of the fit. None is the current folder.
-    cutoff: float or None
-        Cutoff of the second-order force constants in Å. None fits them
-        without a cutoff.
+    rasr: str or None
+        Rotational sum rule passed to pheasy via --rasr in -c and -f
+        ("BHH", "BH", or None for translational invariance only).
+    dipole: bool
+        Add the dipole-dipole term to the rasr conditions (pheasy --nac 3).
+        Ignored if rasr is None. pheasy reads the dielectric tensor and the Born
+        charges from born.fmt in work_dir.
     """
     base = _get_pheasy_command(supercell_matrix, symprec, 2)
-    if cutoff is not None:
-        base += f" --c2 {float(cutoff)}"
+    rules = ""
+    if rasr is not None:
+        rules = f" --rasr {rasr}" + (" --nac 3" if dipole else "")
     fit = f"{base} -f --full_ifc"
     if use_lasso:
         # with pheasy's default --tol of 1e-4 the fit does not converge, and the
@@ -394,12 +402,12 @@ def _run_harmonic_fit(
         fit += " -l LASSO --std --tol 1e-8"
         if random_seed is not None:
             fit += f" --seed {int(random_seed)}"
-    fit += (
-        f" --rasr BHH --ndata {int(num_har)} "
+    fit += rules + (
+        f" --ndata {int(num_har)} "
         f"--force_matrix_file {_DEFAULT_FILE_PATHS['harmonic_force_matrix']}"
     )
 
-    _run_cluster_and_null_space(base, "--nbody 2", work_dir)
+    _run_cluster_and_null_space(base, "--nbody 2", work_dir, null_space_options=rules)
     commands = [
         # sensing matrix from the displacement matrix
         (
@@ -410,6 +418,158 @@ def _run_harmonic_fit(
     ]
     for cmd in commands:
         subprocess.run(shlex.split(cmd), cwd=work_dir, check=True)
+
+
+def _force_fit_errors(
+    fc_file: Path,
+    phonon: Phonopy,
+    disps: np.ndarray,
+    forces: np.ndarray,
+) -> tuple[float, float]:
+    """Return the relative L2 force error and RMSE (eV/Å) for FORCE_CONSTANTS."""
+    fc = parse_FORCE_CONSTANTS(filename=fc_file)
+    if fc.shape[0] != fc.shape[1]:
+        fc = compact_fc_to_full_fc(phonon.primitive, fc)
+    residual = forces + np.einsum("ijab,njb->nia", fc, disps)
+    residual_norm = float(np.linalg.norm(residual))
+    force_norm = float(np.linalg.norm(forces))
+    if force_norm > 0:
+        sigma = residual_norm / force_norm
+    else:
+        sigma = 0.0 if residual_norm == 0 else float("inf")
+    rmse = float(np.sqrt(np.mean(residual**2)))
+    return sigma, rmse
+
+
+def _fit_harmonic_force_constants(
+    phonon: Phonopy,
+    supercell_matrix: np.ndarray,
+    symprec: float,
+    num_har: int,
+    use_lasso: bool,
+    random_seed: int | None,
+    disps: np.ndarray,
+    forces: np.ndarray,
+    max_relative_error_ratio: float = 1.5,
+    max_force_rmse: float = 0.01,
+    dipole: bool = False,
+) -> str:
+    """
+    Fit harmonic force constants with BHH, BH, or ASR and keep the strongest valid fit.
+
+    Fits an ASR baseline (translational invariance only), then tries BHH
+    (Born-Huang and Huang) and BH (Born-Huang) in isolated temporary folders.
+    With dipole, each of them is first tried with the dipole-dipole term.
+    The first rotational-sum-rule fit whose relative force error is within
+    max(max_relative_error_ratio * sigma_asr, 1e-4) and (when the ASR baseline
+    itself is below max_force_rmse) whose force RMSE is below max_force_rmse
+    is copied to FORCE_CONSTANTS in the current directory. Otherwise, the ASR
+    baseline is kept.
+
+    Parameters
+    ----------
+    phonon: Phonopy
+        Phonopy object for the crystal structure.
+    supercell_matrix: np.ndarray
+        Diagonal supercell matrix.
+    symprec: float
+        Symmetry precision.
+    num_har: int
+        Number of displaced supercells in the fit.
+    use_lasso: bool
+        Fit with LASSO if True, and with least squares if False.
+    random_seed: int or None
+        Seed of the LASSO fit.
+    disps: np.ndarray
+        Harmonic displacement array of shape (num_har, n_atoms, 3).
+    forces: np.ndarray
+        Harmonic force array of shape (num_har, n_atoms, 3).
+    max_relative_error_ratio: float
+        Maximum allowed ratio of candidate to ASR relative force error.
+    max_force_rmse: float
+        Maximum allowed force RMSE in eV/Å.
+    dipole: bool
+        Also try the rotational sum rules with the dipole-dipole term. Needs
+        born.fmt in the current folder. Without it, the fits with the dipole
+        term fail and are skipped with a warning.
+
+    Returns
+    -------
+    str
+        Label of the kept fit, for example "BHH with dipole", "BH", or "ASR".
+    """
+    input_files = (
+        "POSCAR",
+        "SPOSCAR",
+        _DEFAULT_FILE_PATHS["harmonic_displacements"],
+        _DEFAULT_FILE_PATHS["harmonic_force_matrix"],
+    )
+    fc_name = _DEFAULT_FILE_PATHS["force_constants"]
+    dest_fc = Path(fc_name)
+
+    def _run_candidate(
+        work_dir: Path, rasr: str | None, with_dipole: bool = False
+    ) -> tuple[float, float]:
+        for filename in input_files + (("born.fmt",) if with_dipole else ()):
+            shutil.copy(filename, work_dir / filename)
+        _run_harmonic_fit(
+            supercell_matrix,
+            symprec,
+            num_har,
+            use_lasso,
+            random_seed,
+            work_dir=work_dir,
+            rasr=rasr,
+            dipole=with_dipole,
+        )
+        return _force_fit_errors(work_dir / fc_name, phonon, disps, forces)
+
+    with tempfile.TemporaryDirectory(dir=".") as tmp:
+        tmp_path = Path(tmp)
+        asr_dir = tmp_path / "asr"
+        asr_dir.mkdir()
+        sigma_asr, rmse_asr = _run_candidate(asr_dir, rasr=None)
+
+        kept_label, kept_dir = "ASR", asr_dir
+        kept_sigma, kept_rmse = sigma_asr, rmse_asr
+        sigma_limit = max(max_relative_error_ratio * sigma_asr, 1e-4)
+        dipole_options = (True, False) if dipole else (False,)
+        for rasr, with_dipole in itertools.product(("BHH", "BH"), dipole_options):
+            label = f"{rasr} with dipole" if with_dipole else rasr
+            cand_dir = tmp_path / label.replace(" with ", "_").lower()
+            cand_dir.mkdir()
+            try:
+                sigma, rmse = _run_candidate(cand_dir, rasr, with_dipole)
+            except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+                logger.warning("Harmonic pheasy fit with %s failed: %s", label, exc)
+                continue
+            rmse_ok = rmse < max_force_rmse if rmse_asr < max_force_rmse else True
+            if sigma <= sigma_limit and rmse_ok:
+                kept_label, kept_dir = label, cand_dir
+                kept_sigma, kept_rmse = sigma, rmse
+                break
+
+        if kept_rmse >= max_force_rmse:
+            logger.warning(
+                "Kept harmonic %s fit has force RMSE (%.5f eV/Å) at or above "
+                "max_force_rmse (%.5f eV/Å).",
+                kept_label,
+                kept_rmse,
+                max_force_rmse,
+            )
+
+        shutil.copy(kept_dir / fc_name, dest_fc)
+
+    logger.info(
+        "Kept harmonic %s fit (sigma=%.5f, RMSE=%.5f eV/Å, ASR sigma=%.5f, "
+        "RMSE=%.5f eV/Å).",
+        kept_label,
+        kept_sigma,
+        kept_rmse,
+        sigma_asr,
+        rmse_asr,
+    )
+    return kept_label
 
 
 def _run_anharmonic_fit(
@@ -684,7 +844,13 @@ def generate_phonon_displacements(
 
 @job(
     output_schema=PhononBSDOSDoc,
-    data=[PhononDos, PhononBandStructureSymmLine, "force_constants"],
+    data=[
+        PhononDos,
+        PhononBandStructureSymmLine,
+        "phonon_bandstructure",
+        "phonon_dos",
+        "force_constants",
+    ],
 )
 def generate_frequencies_eigenvectors(
     structure: Structure,
@@ -761,7 +927,8 @@ def generate_frequencies_eigenvectors(
         reproducible.
     kwargs: dict
         Further options read by this job, such as npoints_band, filename_bs,
-        filename_dos, kpoint_density_dos and store_force_constants.
+        filename_dos, kpoint_density_dos, store_force_constants,
+        max_relative_error_ratio, and max_force_rmse.
     """
     _check_anharmonic_settings(
         anhar_max_order,
@@ -870,9 +1037,13 @@ def generate_frequencies_eigenvectors(
         code,
         is_symmetry=kwargs.get("symmetrize_born", True),
     )
-
-    prim = ase_read("POSCAR")
-    supercell = ase_read("SPOSCAR")
+    # With the NAC, the harmonic fit also tries the rotational sum rules with
+    # the dipole-dipole term. pheasy reads the dielectric tensor and the Born
+    # charges of every atom of POSCAR from born.fmt.
+    dipole = phonon.nac_params is not None
+    if dipole:
+        borns_unitcell = _expand_born_to_unitcell(phonon).reshape(-1, 3)
+        np.savetxt("born.fmt", np.vstack([epsilon, borns_unitcell]))
 
     # LASSO for the random displacements, least squares otherwise
     use_lasso = len(phonon.displacements) > 3
@@ -884,7 +1055,19 @@ def generate_frequencies_eigenvectors(
             stacklevel=2,
         )
     logger.info("Start running pheasy in cluster")
-    _run_harmonic_fit(supercell_matrix, symprec, num_har, use_lasso, random_seed)
+    _fit_harmonic_force_constants(
+        phonon=phonon,
+        supercell_matrix=supercell_matrix,
+        symprec=symprec,
+        num_har=num_har,
+        use_lasso=use_lasso,
+        random_seed=random_seed,
+        disps=dataset_disps_array_use[:num_har, :, :],
+        forces=dataset_forces_array_disp[:num_har, :, :],
+        max_relative_error_ratio=kwargs.get("max_relative_error_ratio", 1.5),
+        max_force_rmse=kwargs.get("max_force_rmse", 0.01),
+        dipole=dipole,
+    )
 
     fc_file = Path(_DEFAULT_FILE_PATHS["force_constants"])
     if cal_anhar_fcs and not fc_file.exists():
@@ -942,9 +1125,6 @@ def generate_frequencies_eigenvectors(
         # Read the force constants from the output file of pheasy code
         force_constants = parse_FORCE_CONSTANTS(filename=fc_file)
         phonon.force_constants = force_constants
-        # symmetrize the force constants to make them physically correct based on
-        # the space group symmetry of the crystal structure.
-        phonon.symmetrize_force_constants()
 
     # with phonopy.load("phonopy.yaml") the phonopy API can be used
     phonon.save(_DEFAULT_FILE_PATHS["phonopy"])
@@ -973,109 +1153,6 @@ def generate_frequencies_eigenvectors(
         units=kwargs.get("units", "THz"),
         tol_imaginary_modes=kwargs.get("tol_imaginary_modes", 1e-5),
     )
-
-    # If imaginary modes are present, we first use the hiphive code to enforce
-    # some symmetry constraints to eliminate the imaginary modes (generally work
-    # for small imaginary modes near Gamma point). If the imaginary modes are
-    # still present, a pheasy refit with a shorter cutoff (10 A) follows.
-
-    if imaginary_modes:
-        # Define a cluster space using the largest cutoff you can
-        max_cutoff = estimate_maximum_cutoff(supercell) - 0.01
-        cutoffs = [max_cutoff]  # only second order needed
-        cs = ClusterSpace(prim, cutoffs)
-
-        # import the phonopy force constants using the correct supercell also
-        # provided by phonopy
-        fcs = HiPhiveForceConstants.read_phonopy(supercell, "FORCE_CONSTANTS")
-
-        # Find the parameters that best fits the force constants given you
-        # cluster space
-        parameters = extract_parameters(fcs, cs)
-
-        # Enforce the rotational sum rules
-        parameters_rot = enforce_rotational_sum_rules(
-            cs, parameters, ["Huang", "Born-Huang"], alpha=1e-6
-        )
-
-        # use the new parameters to make a fcp and then create the force
-        # constants and write to a phonopy file
-        fcp = ForceConstantPotential(cs, parameters_rot)
-        fcs = fcp.get_force_constants(supercell)
-        new_fc_file = f"{_DEFAULT_FILE_PATHS['force_constants']}_short_cutoff"
-        fcs.write_to_phonopy(new_fc_file, format="text")
-
-        force_constants = parse_FORCE_CONSTANTS(filename=new_fc_file)
-        phonon.force_constants = force_constants
-        phonon.symmetrize_force_constants()
-
-        bs_symm_line, imaginary_modes = _run_band_structure_and_plot(
-            phonon,
-            kpath_dict,
-            kpath_concrete,
-            _DEFAULT_FILE_PATHS["band_structure"],
-            has_nac=born is not None,
-            npoints_band=kwargs.get("npoints_band", 101),
-            with_eigenvectors=True,
-            filename_bs=bs_plot_file,
-            units=kwargs.get("units", "THz"),
-            tol_imaginary_modes=kwargs.get("tol_imaginary_modes", 1e-5),
-        )
-
-    # Using a shorter cutoff (10 A) to generate the force constants to
-    # eliminate the imaginary modes near Gamma point in pheasy code. The refit
-    # runs in its own folder, so FORCE_CONSTANTS of the harmonic fit, which the
-    # cocktail fit kept fixed, stays unchanged.
-    if imaginary_modes:
-        refit_dir = Path(_DEFAULT_FILE_PATHS["refit_dir"]).resolve()
-        refit_dir.mkdir(exist_ok=True)
-        for filename in (
-            "POSCAR",
-            "SPOSCAR",
-            _DEFAULT_FILE_PATHS["harmonic_displacements"],
-            _DEFAULT_FILE_PATHS["harmonic_force_matrix"],
-        ):
-            shutil.copy(filename, refit_dir / filename)
-
-        phonon.generate_displacements(distance=displacement)
-        _run_harmonic_fit(
-            supercell_matrix,
-            symprec,
-            num_har,
-            len(phonon.displacements) > 3,
-            random_seed,
-            work_dir=refit_dir,
-            cutoff=10.0,
-        )
-
-        force_constants = parse_FORCE_CONSTANTS(
-            filename=refit_dir / _DEFAULT_FILE_PATHS["force_constants"]
-        )
-        phonon.force_constants = force_constants
-        phonon.symmetrize_force_constants()
-
-        phonon.save(_DEFAULT_FILE_PATHS["phonopy"])
-
-        # get phonon band structure
-        kpath_dict, kpath_concrete = _get_kpath(
-            structure=get_pmg_structure(phonon.primitive),
-            kpath_scheme=kpath_scheme,
-            symprec=symprec,
-        )
-
-        # phonon band structures will always be computed
-        bs_symm_line, imaginary_modes = _run_band_structure_and_plot(
-            phonon,
-            kpath_dict,
-            kpath_concrete,
-            _DEFAULT_FILE_PATHS["band_structure"],
-            has_nac=born is not None,
-            npoints_band=kwargs.get("npoints_band", 101),
-            with_eigenvectors=True,
-            filename_bs=bs_plot_file,
-            units=kwargs.get("units", "THz"),
-            tol_imaginary_modes=kwargs.get("tol_imaginary_modes", 1e-5),
-        )
 
     # gets data for visualization on website - yaml is also enough
     if kwargs.get("band_structure_eigenvectors"):

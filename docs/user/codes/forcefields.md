@@ -12,15 +12,12 @@ You can then install additional forcefield libraries.
 
 If you need a sense of which forcefields are compatible, you can use the [pyproject.toml](https://github.com/materialsproject/atomate2/blob/a8bc6505e439503a114f5346aec916aafae7f27b/pyproject.toml#L90) to see which versions are grouped together for testing.
 
-Most of `Maker` classes using the forcefields inherit from `atomate2.forcefields.utils.ForceFieldMixin` to specify which forcefield to use.
-The `ForceFieldMixin` mixin provides the following configurable parameters:
+Every forcefield job, whether a relaxation, a static calculation, a molecular dynamics run or an NEB calculation, is set up with the same parameters (defined in `atomate2.forcefields.utils.ForceFieldMixin`):
 
-- `force_field_name`: Name of the forcefield to use.
-- `calculator_kwargs`: Keyword arguments to pass to the corresponding ASE calculator.
-
-These parameters are passed to `atomate2.forcefields.utils.ase_calculator()` to instantiate the appropriate ASE calculator.
-
-The `force_field_name` should be either one of predefined `atomate2.forcefields.utils.MLFF` (or its string equivalent) or a dictionary decodable as a class or function for ASE calculator as follows.
+- `force_field_name`: the name of the forcefield, for example `"MACE_MP_0"` or `"MACE-MP-0"`. The table below lists all names you can use.
+- `calculator_meta`: use this instead of `force_field_name` if your forcefield is not in the table. See [Using custom calculators](#custom-calculators) below.
+- `calculator_kwargs`: settings for the calculator, for example the model to load. Many forcefields in the table come with default settings. Any setting you give here takes precedence.
+- `task_document_kwargs`: extra settings for the output document. For relaxations and static calculations, please use `ionic_step_data` and `store_trajectory` instead, as this parameter is deprecated there.
 
 ## Using predefined forcefields supported via `atomate2.forcefields.utils.MLFF`
 
@@ -47,32 +44,71 @@ Support is provided for the following models, which can be selected using `atoma
 | SevenNet | `SevenNet` | [10.1021/acs.jctc.4c00190](https://doi.org/10.1021/acs.jctc.4c00190) | Relies on the `sevenn` package |
 | Universal Point Edge Transformer (UPET) | `UPET` | [10.1038/s41467-025-65662-7](https://doi.org/10.1038/s41467-025-65662-7) | Relies on the `upet` package. Defaults to the "pet-mad-s" model. |
 
-## Using custom forcefields by dictionary
+## Using custom calculators {#custom-calculators}
 
-`force_field_name` also accepts an import-like string, or MSONable dictionary to specify a custom ASE calculator class or function [^calculator-meta-type-annotation].
-For example, a `Job` created with the either of the following two code snippets instantiates a `chgnet.model.dynamics.CHGNetCalculator` as the ASE calculator.
+If your forcefield is not in the table above, you can still use it, provided it has an ASE calculator.
+In this case, set `calculator_meta` instead of `force_field_name`, and give the location of the calculator in one of two ways:
+
+- as an import path written as a string, e.g. `"chgnet.model.dynamics.CHGNetCalculator"`;
+- as a dictionary with the module and the name, e.g. `{"@module": "chgnet.model.dynamics", "@callable": "CHGNetCalculator"}`.
+
+Both examples below set up a static calculation with the CHGNet calculator:
+
 ```python
-# simple import string
+from pymatgen.core import Lattice, Structure
+
+from atomate2.forcefields.jobs import ForceFieldStaticMaker
+
+structure = Structure.from_spacegroup(
+    "Fm-3m", Lattice.cubic(5.64), ["Na", "Cl"], [[0, 0, 0], [0.5, 0.5, 0.5]]
+).get_primitive_structure()
+
+# import string
 job = ForceFieldStaticMaker(
     calculator_meta="chgnet.model.dynamics.CHGNetCalculator",
 ).make(structure)
-```
 
-or using `force_field_name` when
-
-```python
-# monty MSONable style
+# monty-style dictionary
 job = ForceFieldStaticMaker(
     calculator_meta={
         "@module": "chgnet.model.dynamics",
         "@callable": "CHGNetCalculator",
-    }
+    },
 ).make(structure)
 ```
-Note that one can also specify `force_field_name = {"@module": ...,"@callable": ...}` in the second example for backwards compatibility.
-However, this may not be preserved in future versions, and `calculator_meta` is preferred.
 
-[^calculator-meta-type-annotation]: In this context, the type annotation of the decoded dict should be either `Type[Calculator]` or `Callable[..., Calculator]`, where `Calculator` is from `ase.calculators.calculator`.
+Instead of a calculator class, you can also give a function that creates a calculator.
+For example, the MACE foundation models are usually loaded with the `mace_mp` function from the `mace-torch` package:
+
+```python
+job = ForceFieldStaticMaker(
+    calculator_meta="mace.calculators.mace_mp",
+    calculator_kwargs={"model": "medium-omat-0"},
+).make(structure)
+```
+
+Put any settings for the calculator in `calculator_kwargs`, as in the MACE example.
+Please do not pass a calculator object that you have already created: the job settings have to be saved to a file or database, which is not possible for such an object.
+
+### Things to keep in mind
+
+Do not set `force_field_name` together with `calculator_meta`.
+If you do, the default settings of that forcefield are passed to your calculator as well, and it may fail because of them.
+For example, with `force_field_name="CHGNet"`, your calculator would also receive `stress_unit="eV/A3"`.
+
+Setting `default_dtype` has no effect for custom calculators at the moment, even if the calculator itself has a parameter with this name, like `mace_mp`.
+You will not get a warning about this.
+Currently, `default_dtype` only works with the MACE and matgl models from the table.
+
+In the output document, you will find the name of the class or function you used as the forcefield name, for example `CHGNetCalculator` or `mace_mp`.
+The package version is stored as well, if it can be found.
+It may be missing if the package is installed under a different name than the one used for importing it, for example `mace-torch` and `mace`.
+
+The `from_force_field_name` shortcut of the workflows does not support custom calculators.
+To run a whole workflow, such as a phonon calculation, with a custom calculator, set up each job maker with `calculator_meta` yourself and pass these makers to the workflow.
+
+In older versions of `atomate2`, the dictionary was given as `force_field_name`.
+You can still do this, but it may stop working in a future version, so please switch to `calculator_meta`.
 
 ## Notes on FairChem (Meta) models {#fairchem-notes}
 
@@ -97,12 +133,36 @@ predict_unit_kwargs = calculator_kwargs.pop(
     "predict_unit", _DEFAULT_CALCULATOR_KWARGS[MLFF.FAIRChem]["predict_unit"]
 )
 calculator = FAIRChemCalculator(
-    pretrained_mlip.get_predict_unit(predict_unit_kwargs),
+    pretrained_mlip.get_predict_unit(**predict_unit_kwargs),
     **{k: v for k, v in calculator_kwargs.items() if k != "predict_unit"},
 )
 ```
 
 The default in `atomate2` is the OMat24 model with `uma-s-1p1`.
+
+To use FAIRChem in a workflow, set `force_field_name="FAIRChem"`.
+The `calculator_kwargs` are optional. The values below are the defaults; change them to use another model or task:
+
+```py
+from jobflow import run_locally
+from pymatgen.core import Lattice, Structure
+
+from atomate2.forcefields.jobs import ForceFieldRelaxMaker
+
+structure = Structure.from_spacegroup(
+    "Fm-3m", Lattice.cubic(5.64), ["Na", "Cl"], [[0, 0, 0], [0.5, 0.5, 0.5]]
+).get_primitive_structure()
+
+job = ForceFieldRelaxMaker(
+    force_field_name="FAIRChem",
+    calculator_kwargs={
+        "predict_unit": {"model_name": "uma-s-1p1"},
+        "task_name": "omat",
+    },
+).make(structure)
+
+run_locally(job, create_folders=True)
+```
 
 ## Notes on MACE-Field {#mace-field-notes}
 
