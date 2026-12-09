@@ -29,8 +29,8 @@ class MPAbsorptionMaker(Maker):
     ----------
     name : str
         Name of the flows produced by this maker.
-    relax_maker (optional) : .BaseVaspMaker | None
-        Maker to generate the first relaxation.
+    relax_maker : .Maker or None
+        Maker to generate the relaxation. Set to None to skip relaxing the structure.
     static_maker : .BaseVaspMaker
         Maker to generate a static calculation.
     ipa_maker : .BaseVaspMaker
@@ -40,8 +40,7 @@ class MPAbsorptionMaker(Maker):
     """
 
     name: str = "MP Absorption maker"
-    relax_maker: BaseVaspMaker | None = field(default_factory=MPMetaGGADoubleRelaxMaker)
-
+    relax_maker: Maker | None = field(default_factory=MPMetaGGADoubleRelaxMaker)
     static_maker: BaseVaspMaker = field(
         default_factory=lambda: StaticMaker(
             input_set_generator=StaticSetGenerator(user_incar_settings={"ENAUG": 1360})
