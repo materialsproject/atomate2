@@ -108,6 +108,10 @@ In March 2025, the first dedicated school on atomate2 (including the workflow la
 - [Advanced Workflows in atomate2: Part 1][videotutorial3]
 - [Advanced Workflows in atomate2: Part 2][videotutorial4]
 
+The [Atomate2 tutorials][videocourse] playlist is a four-part video course for new users,
+from a local installation to running VASP workflows on a supercomputer. The matching
+Jupyter notebooks are in [computron/atomate2_tutorials][videocourse-notebooks].
+
 ## Need help?
 
 Ask questions about atomate2 on the [atomate2 support forum][help-forum].
@@ -183,3 +187,5 @@ We are happy to mention and link such Commits in our README, the documentation, 
 [videotutorial2]: https://lhumos.org/collection/0/680bb4d3e4b0f0d2028027c9
 [videotutorial3]: https://lhumos.org/collection/0/680bb4d0e4b0f0d2028027c5
 [videotutorial4]: https://lhumos.org/collection/0/680bb4c7e4b0f0d2028027c1
+[videocourse]: https://www.youtube.com/playlist?list=PL7gkuUui8u7_r9bbgdjezqL-6DEfus10_
+[videocourse-notebooks]: https://github.com/computron/atomate2_tutorials
