@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 import abipy.core.abinit_units as abu
@@ -128,7 +128,9 @@ class PhononMaker(DfptFlowMaker):
         Name of the flows produced by this maker.
     with_dde : bool
         If True, include DDK and DDE calculations to compute Born effective
-        charges and dielectric tensor. Default is True.
+        charges and dielectric tensor. Default is True. If False (e.g. for
+        metals), ``dipdip 0`` is set in the anaddb input unless the user set
+        ``dipdip`` explicitly.
     run_anaddb : bool
         If True, run ANADDB to analyze the merged DDB and compute phonon
         bands, DOS, and thermodynamic properties. Default is True.
@@ -207,15 +209,42 @@ class PhononMaker(DfptFlowMaker):
         with_dde, run_mrgdv, and run_anaddb flags. When with_dde is False,
         both DDK and DDE makers are set to None. When run_mrgdv is False,
         the mrgdv_maker is set to None. When run_anaddb is False, the
-        anaddb_maker is set to None.
+        anaddb_maker is set to None. The resulting configuration is then
+        validated by :meth:`DfptFlowMaker.__post_init__`.
         """
         if not self.with_dde:
             # DDK is a prerequisite for DDE, so both are disabled together
             self.ddk_maker = None
             self.dde_maker = None
+            self._disable_dipdip()
 
         if not self.run_mrgdv:
             self.mrgdv_maker = None
 
         if not self.run_anaddb:
             self.anaddb_maker = None
+
+        # Validate the resulting combination of makers
+        super().__post_init__()
+
+    def _disable_dipdip(self) -> None:
+        """
+        Set ``dipdip 0`` in the anaddb input when there are no DDE calculations.
+
+        Without DDE (e.g. metals) the BECs and the dielectric tensor are not
+        available, so the dipole-dipole part of the interatomic force
+        constants cannot be computed. A ``dipdip`` set by the user (in
+        ``user_abinit_settings`` or ``factory_kwargs``) is kept.
+        The anaddb maker is copied, not changed in place.
+        """
+        generator = getattr(self.anaddb_maker, "input_set_generator", None)
+        if generator is None or "dipdip" in {
+            **generator.user_abinit_settings,
+            **generator.factory_kwargs,
+        }:
+            return
+        generator = replace(
+            generator,
+            user_abinit_settings={**generator.user_abinit_settings, "dipdip": 0},
+        )
+        self.anaddb_maker = replace(self.anaddb_maker, input_set_generator=generator)

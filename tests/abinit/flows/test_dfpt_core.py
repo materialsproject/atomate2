@@ -2,6 +2,8 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
+
 logger = logging.getLogger("atomate2")
 
 
@@ -54,7 +56,9 @@ def test_run_silicon_carbide_shg(
 
     # Create and run the flow locally, ensuring successful completion
     flow_or_job = maker.make(structure)
-    responses = run_locally(flow_or_job, create_folders=True, ensure_success=True)
+    responses = run_locally(
+        flow_or_job, create_folders=True, ensure_success=True, raise_immediately=True
+    )
 
     # Validate the number of jobs executed
     # Expected: 1 SCF + 3 DDK + 1 generate_perts + 3 DDE + 4 DTE + 1 mrgddb + 1 anaddb
@@ -71,6 +75,8 @@ def test_run_silicon_carbide_shg(
         if job.name == "Anaddb":
             output1 = responses[job.uuid][1].output
             assert isinstance(output1, AnaddbTaskDoc)
+            # No phonon perturbations: anaddb did not compute the BECs
+            assert output1.output.born is None
 
 
 def test_run_si_phonon_band_structure(
@@ -130,7 +136,9 @@ def test_run_si_phonon_band_structure(
 
     # Create and run the flow locally, ensuring successful completion
     flow_or_job = maker.make(structure)
-    responses = run_locally(flow_or_job, create_folders=True, ensure_success=True)
+    responses = run_locally(
+        flow_or_job, create_folders=True, ensure_success=True, raise_immediately=True
+    )
 
     # Validate the number of jobs executed
     # Expected: 1 SCF + 3 DDK + 1 generate_perts + 1 DDE + 2 WFQ
@@ -145,6 +153,11 @@ def test_run_si_phonon_band_structure(
             assert len(responses[job.uuid]) == 2
             continue
         assert len(responses[job.uuid]) == 1
-        if job.name == "Anaddb":
+        if job.name.startswith("Anaddb"):
             output1 = responses[job.uuid][1].output
             assert isinstance(output1, AnaddbTaskDoc)
+            # DDE + Gamma phonons: BECs computed (~0 for Si), one per atom
+            born = output1.output.born
+            assert born is not None
+            assert len(born) == len(output1.structure)
+            assert np.allclose(born, 0, atol=1e-2)
