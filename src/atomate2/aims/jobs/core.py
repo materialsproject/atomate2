@@ -28,6 +28,8 @@ from atomate2.aims.schemas.task import AimsTaskDoc
 from atomate2.common.files import gzip_output_folder
 
 if TYPE_CHECKING:
+    from typing import Any
+
     from pymatgen.core import Molecule, Structure
     from pymatgen.io.aims.sets.base import AimsInputGenerator
 
@@ -74,17 +76,17 @@ class RelaxMaker(BaseAimsMaker):
     @classmethod
     def fixed_cell_relaxation(cls, *args, **kwargs) -> RelaxMaker:
         """Create a fixed cell relaxation maker."""
+        kwargs["relax_cell"] = False
         return cls(
-            input_set_generator=RelaxSetGenerator(*args, relax_cell=False, **kwargs),
+            input_set_generator=RelaxSetGenerator(*args, **kwargs),
             name=cls.name + " (fixed cell)",
         )
 
     @classmethod
     def full_relaxation(cls, *args, **kwargs) -> RelaxMaker:
         """Create a full relaxation maker."""
-        return cls(
-            input_set_generator=RelaxSetGenerator(*args, relax_cell=True, **kwargs)
-        )
+        kwargs["relax_cell"] = True
+        return cls(input_set_generator=RelaxSetGenerator(*args, **kwargs))
 
 
 @dataclass
@@ -197,12 +199,18 @@ class BandStructureMaker(BaseAimsMaker):
         The job name
     input_set_generator: .BandStructureSetGenerator
         The InputGenerator for the calculation
+    task_document_kwargs : dict[str, Any]
+        Keyword arguments that will get passed to :obj:`.TaskDoc.from_directory`.
+        Defaults to auto mode.
     """
 
     calc_type = "band_structure"
     name: str = "bands"
     input_set_generator: BandStructureSetGenerator = field(
         default_factory=BandStructureSetGenerator
+    )
+    task_document_kwargs: dict[str, Any] = field(
+        default_factory=lambda: {"parse_bandstructure": "auto"}
     )
 
 
