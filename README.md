@@ -5,7 +5,7 @@
 [![pypi version](https://img.shields.io/pypi/v/atomate2?color=blue)](https://pypi.org/project/atomate2)
 ![supported python versions](https://img.shields.io/pypi/pyversions/atomate2)
 [![Zenodo](https://img.shields.io/badge/DOI-10.5281/zenodo.10677080-blue?logo=Zenodo&logoColor=white)](https://doi.org/10.5281/zenodo.15603088)
-[![This project supports Python 3.10+](https://img.shields.io/badge/Python-3.10+-blue.svg?logo=python&logoColor=white)](https://python.org/downloads)
+[![This project supports Python 3.12+](https://img.shields.io/badge/Python-3.12+-blue.svg?logo=python&logoColor=white)](https://python.org/downloads)
 [![PyPI](https://img.shields.io/pypi/dm/atomate2.svg?maxAge=2592000)](https://pypi.python.org/pypi/atomate2)
 
 [Documentation][docs] | [PyPI][pypi] | [GitHub][github]
@@ -87,7 +87,7 @@ atomate2 workflows can be run using the [jobflow-remote] or [FireWorks] software
 
 ## Installation
 
-Atomate2 is a Python 3.10+ library and can be installed using pip. Full installation
+Atomate2 is a Python 3.12+ library and can be installed using pip. Full installation
 and configuration instructions are provided in the [installation tutorial][installation].
 
 ## Tutorials
@@ -107,6 +107,10 @@ In March 2025, the first dedicated school on atomate2 (including the workflow la
 - [atomate2][videotutorial2]
 - [Advanced Workflows in atomate2: Part 1][videotutorial3]
 - [Advanced Workflows in atomate2: Part 2][videotutorial4]
+
+The [Atomate2 tutorials][videocourse] playlist is a four-part video course for new users,
+from a local installation to running VASP workflows on a supercomputer. The matching
+Jupyter notebooks are in [computron/atomate2_tutorials][videocourse-notebooks].
 
 ## Need help?
 
@@ -183,3 +187,5 @@ We are happy to mention and link such Commits in our README, the documentation, 
 [videotutorial2]: https://lhumos.org/collection/0/680bb4d3e4b0f0d2028027c9
 [videotutorial3]: https://lhumos.org/collection/0/680bb4d0e4b0f0d2028027c5
 [videotutorial4]: https://lhumos.org/collection/0/680bb4c7e4b0f0d2028027c1
+[videocourse]: https://www.youtube.com/playlist?list=PL7gkuUui8u7_r9bbgdjezqL-6DEfus10_
+[videocourse-notebooks]: https://github.com/computron/atomate2_tutorials

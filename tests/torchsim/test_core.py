@@ -26,6 +26,7 @@ from atomate2.torchsim.schema import ConvergenceFn, TorchSimModelType
 
 from .conftest import (
     _SKIP_FAIRCHEM,
+    _SKIP_GRACE,
     _SKIP_MACE,
     _SKIP_MATTERSIM,
     _SKIP_METATOMIC,
@@ -378,6 +379,12 @@ def test_pick_model_fairchem() -> None:
     pick_model(TorchSimModelType.FAIRCHEM, model_path="uma-s-1p1")
 
 
+@pytest.mark.skipif(_SKIP_GRACE, reason="grace-runtime is not installed.")
+def test_pick_model_grace(test_dir) -> None:
+    path = f"{test_dir}/forcefields/grace/grace_1l_order3.npz"
+    pick_model(TorchSimModelType.GRACE, model_path=path)
+
+
 @pytest.mark.skipif(_SKIP_MACE, reason="mace-torch is not installed.")
 def test_pick_model_mace(test_dir) -> None:
     path = f"{test_dir}/forcefields/mace/MACE.model"
@@ -398,7 +405,8 @@ def test_pick_model_metatomic() -> None:
     # get_upet returns an instance of AtomisticModel and not a path
     # which will break the type checker but is actually supported by
     # MetatomicModel so its good enough for testing
-    model = get_upet(model="pet-mad", size="s")
+    # TODO: unpin version if newer version of UPET is used
+    model = get_upet(model="pet-mad", size="s", version="1.5.0")
     pick_model(TorchSimModelType.METATOMIC, model_path=model)
 
 
