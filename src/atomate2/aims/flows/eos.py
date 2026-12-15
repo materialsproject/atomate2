@@ -48,7 +48,7 @@ class AimsEosMaker(CommonEosMaker):
     initial_relax_maker: Maker | None = field(
         default_factory=lambda: DoubleRelaxMaker.from_parameters({})
     )
-    eos_relax_maker: Maker | None = field(
+    eos_relax_maker: Maker = field(
         default_factory=lambda: RelaxMaker.fixed_cell_relaxation(
             user_params={"species_dir": "tight"}
         )
