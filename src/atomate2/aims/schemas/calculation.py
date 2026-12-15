@@ -87,15 +87,15 @@ class CalculationOutput(BaseModel):
         Structures for each ionic step"
     """
 
-    energy: float = Field(
-        ..., description="The final total DFT energy for the calculation"
+    energy: float | None = Field(
+        None, description="The final total DFT energy for the calculation"
     )
-    energy_per_atom: float = Field(
-        ..., description="The final DFT energy per atom for the calculation"
+    energy_per_atom: float | None = Field(
+        None, description="The final DFT energy per atom for the calculation"
     )
 
-    structure: Structure | Molecule = Field(
-        ..., description="The final structure from the calculation"
+    structure: Structure | Molecule | None = Field(
+        None, description="The final structure from the calculation"
     )
 
     efermi: float | None = Field(
@@ -180,7 +180,7 @@ class CalculationOutput(BaseModel):
             energy=output.final_energy,
             energy_per_atom=output.final_energy / len(structure.species),
             **electronic_output,
-            atomic_steps=output.structures,
+            atomic_steps=list(output.structures),
             forces=forces,
             stress=stress,
             stresses=stresses,
@@ -199,8 +199,8 @@ class CalculationInput(BaseModel):
         The parameters passed in the control.in file
     """
 
-    structure: Structure | Molecule = Field(
-        ..., description="The input structure object"
+    structure: Structure | Molecule | None = Field(
+        None, description="The input structure object"
     )
     parameters: dict[str, Any] = Field(
         default_factory=dict, description="The input parameters for FHI-aims"
@@ -229,28 +229,32 @@ class Calculation(BaseModel):
         associated with this calculation
     """
 
-    dir_name: str = Field(
-        ..., description="The directory for this FHI-aims calculation"
+    dir_name: str | None = Field(
+        None, description="The directory for this FHI-aims calculation"
     )
-    task_name: str = Field(..., description="The task name for this calculation")
-    aims_version: str = Field(
-        ..., description="FHI-aims version used to perform the calculation"
+    task_name: str | None = Field(
+        None, description="The task name for this calculation"
     )
-    has_aims_completed: TaskState = Field(
-        ..., description="Whether FHI-aims completed the calculation successfully"
+    aims_version: str | None = Field(
+        None, description="FHI-aims version used to perform the calculation"
     )
-    completed: bool = Field(
-        ..., description="Whether FHI-aims completed the calculation successfully"
+    has_aims_completed: TaskState | None = Field(
+        None, description="Whether FHI-aims completed the calculation successfully"
     )
-    input: CalculationInput = Field(..., description="The FHI-aims calculation input")
-    output: CalculationOutput = Field(
-        ..., description="The FHI-aims calculation output"
+    completed: bool | None = Field(
+        None, description="Whether FHI-aims completed the calculation successfully"
     )
-    completed_at: str = Field(
-        ..., description="Timestamp for when the calculation was completed"
+    input: CalculationInput | None = Field(
+        None, description="The FHI-aims calculation input"
     )
-    output_file_paths: dict[str, str] = Field(
-        ...,
+    output: CalculationOutput | None = Field(
+        None, description="The FHI-aims calculation output"
+    )
+    completed_at: str | None = Field(
+        None, description="Timestamp for when the calculation was completed"
+    )
+    output_file_paths: dict[str, str] | None = Field(
+        None,
         description="Paths (relative to dir_name) of the FHI-aims output files "
         "associated with this calculation",
     )
@@ -339,14 +343,14 @@ class Calculation(BaseModel):
 
         dos = _parse_dos(parse_dos, aims_output)
         if dos is not None:
-            aims_objects[AimsObject.DOS] = dos  # type: ignore  # noqa: PGH003
+            aims_objects[AimsObject.DOS] = dos
 
         bandstructure = _parse_bandstructure(parse_bandstructure, aims_output)
         if bandstructure is not None:
-            aims_objects[AimsObject.BANDSTRUCTURE] = bandstructure  # type: ignore  # noqa: PGH003
+            aims_objects[AimsObject.BAND_STRUCTURE] = bandstructure
 
         if store_trajectory:
-            aims_objects[AimsObject.TRAJECTORY] = aims_output.structures  # type: ignore  # noqa: PGH003
+            aims_objects[AimsObject.TRAJECTORY] = aims_output.structures
 
         output_doc = CalculationOutput.from_aims_output(aims_output)
 
@@ -383,7 +387,7 @@ def _get_output_file_paths(volumetric_files: list[str]) -> dict[AimsObject, str]
         A mapping between the Aims object type and the file path.
     """
     output_file_paths = {}
-    for aims_object in AimsObject:  # type: ignore  # noqa: PGH003
+    for aims_object in AimsObject:
         for volumetric_file in volumetric_files:
             if aims_object.name in str(volumetric_file):
                 output_file_paths[aims_object] = str(volumetric_file)
@@ -448,17 +452,19 @@ def _parse_dos(
 
     Returns
     -------
-    A Dos object if parse_dos is set accordingly.
+    A Dos object if parse_dos is set and the output provides one, otherwise None.
 
-    Raises
-    ------
-    NotImplementedError
-        If parse_dos is True, as parsing the DOS is not yet supported.
+    Warns
+    -----
+    UserWarning
+        If parse_dos is set but the AimsOutput object has no ``dos`` attribute. Keep for
+        compatibility with all versions of ``pymatgen.io.aims``.
     """
     # TODO: Enable DOS parsing when implemented in pymatgen.io.aims
     if parse_dos:
-        if hasattr(aims_output, "dos"):
-            return aims_output.dos
+        dos: Dos | None = getattr(aims_output, "dos", None)
+        if dos is not None:
+            return dos
         warnings.warn(
             "DOS parsing is not yet implemented and will return None.",
             category=UserWarning,
@@ -483,18 +489,23 @@ def _parse_bandstructure(
 
     Returns
     -------
-    The bandstructure
+    The band structure if parse_bandstructure is set and the output provides one,
+    otherwise None.
 
-    Raises
-    ------
-    NotImplementedError
-        If parse_bandstructure is set, as parsing the band structure is not yet
-        supported.
+    Warns
+    -----
+    UserWarning
+        If parse_bandstructure is set but the AimsOutput object has no
+        ``band_structure`` attribute. Keep for compatibility with all versions of
+        ``pymatgen.io.aims``.
     """
     # TODO: Enable BS parsing when implemented in pymatgen.io.aims
     if parse_bandstructure:
-        if hasattr(aims_output, "band_structure"):
-            return aims_output.band_structure
+        band_structure: BandStructure | None = getattr(
+            aims_output, "band_structure", None
+        )
+        if band_structure is not None:
+            return band_structure
         warnings.warn(
             "Band structure parsing is not yet implemented and will return None.",
             category=UserWarning,
