@@ -134,7 +134,7 @@ class InputDoc(BaseModel):
         return cls(
             structure=structure,
             parameters=calc_input.parameters,
-            xc=calc_input.parameters["xc"],
+            xc=calc_input.parameters.get("xc"),
             magnetic_moments=magnetic_moments,
         )
 
