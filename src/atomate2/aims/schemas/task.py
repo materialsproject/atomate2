@@ -94,13 +94,13 @@ class InputDoc(BaseModel):
         Exchange-correlation functional used if not the default
     """
 
-    structure: Structure | Molecule = Field(
+    structure: Structure | Molecule | None = Field(
         None, description="The input structure object"
     )
     parameters: dict[str, Any] = Field(
-        {}, description="The input parameters for FHI-aims"
+        default_factory=dict, description="The input parameters for FHI-aims"
     )
-    xc: str = Field(
+    xc: str | None = Field(
         None, description="Exchange-correlation functional used if not the default"
     )
     magnetic_moments: list[float] | None = Field(
@@ -121,15 +121,20 @@ class InputDoc(BaseModel):
         .InputDoc
             A summary of the input structure and parameters.
         """
-        structure = calc_doc.input.structure
+        calc_input = calc_doc.input
+        if calc_input is None:
+            raise ValueError(
+                f"The calculation document in {calc_doc.dir_name} has no input."
+            )
+        structure = calc_input.structure
         magnetic_moments = None
-        if "magmom" in structure.site_properties:
-            magnetic_moments = structure.site_properties["magmom"]
+        if structure is not None and "magmom" in structure.site_properties:
+            magnetic_moments = list(structure.site_properties["magmom"])
 
         return cls(
             structure=structure,
-            parameters=calc_doc.input.parameters,
-            xc=calc_doc.input.parameters["xc"],
+            parameters=calc_input.parameters,
+            xc=calc_input.parameters.get("xc"),
             magnetic_moments=magnetic_moments,
         )
 
@@ -161,17 +166,18 @@ class OutputDoc(BaseModel):
         Forces on atoms from all calculations.
     """
 
-    structure: Structure | Molecule = Field(
+    structure: Structure | Molecule | None = Field(
         None, description="The output structure object"
     )
-    trajectory: Sequence[Structure | Molecule] = Field(
+    trajectory: Sequence[Structure | Molecule] | None = Field(
         None, description="The trajectory of output structures"
     )
-    energy: float = Field(
+    energy: float | None = Field(
         None, description="The final total DFT energy for the last calculation"
     )
-    energy_per_atom: float = Field(
-        None, description="The final DFT energy per atom for the last calculation"
+    energy_per_atom: float | None = Field(
+        None,
+        description="The final DFT energy per atom for the last calculation",
     )
     bandgap: float | None = Field(
         None, description="The DFT bandgap for the last calculation"
@@ -202,17 +208,22 @@ class OutputDoc(BaseModel):
         .OutputDoc
             The calculation output summary.
         """
+        calc_output = calc_doc.output
+        if calc_output is None:
+            raise ValueError(
+                f"The calculation document in {calc_doc.dir_name} has no output."
+            )
         return cls(
-            structure=calc_doc.output.structure,
-            energy=calc_doc.output.energy,
-            energy_per_atom=calc_doc.output.energy_per_atom,
-            bandgap=calc_doc.output.bandgap,
-            cbm=calc_doc.output.cbm,
-            vbm=calc_doc.output.vbm,
-            forces=calc_doc.output.forces,
-            stress=calc_doc.output.stress,
-            all_forces=calc_doc.output.all_forces,
-            trajectory=calc_doc.output.atomic_steps,
+            structure=calc_output.structure,
+            energy=calc_output.energy,
+            energy_per_atom=calc_output.energy_per_atom,
+            bandgap=calc_output.bandgap,
+            cbm=calc_output.cbm,
+            vbm=calc_output.vbm,
+            forces=calc_output.forces,
+            stress=calc_output.stress,
+            all_forces=calc_output.all_forces,
+            trajectory=calc_output.atomic_steps,
         )
 
 
@@ -239,18 +250,18 @@ class ConvergenceSummary(BaseModel):
         The actual difference in the convergence criteria values
     """
 
-    structure: Structure | Molecule = Field(
+    structure: Structure | Molecule | None = Field(
         None, description="The pymatgen object of the output structure"
     )
-    converged: bool = Field(None, description="Is convergence achieved?")
+    converged: bool | None = Field(None, description="Is convergence achieved?")
 
-    convergence_criterion_name: str = Field(
+    convergence_criterion_name: str | None = Field(
         None, description="The output name of the convergence criterion"
     )
-    convergence_field_name: str = Field(
+    convergence_field_name: str | None = Field(
         None, description="The name of the input setting to study convergence against"
     )
-    convergence_criterion_value: float = Field(
+    convergence_criterion_value: float | None = Field(
         None, description="The output value of the convergence criterion"
     )
     convergence_field_value: Any = Field(
@@ -262,7 +273,7 @@ class ConvergenceSummary(BaseModel):
         description="The difference in the values for the convergence criteria that was"
         " asked for",
     )
-    actual_epsilon: float = Field(
+    actual_epsilon: float | None = Field(
         None,
         description="The actual difference in the convergence criteria values",
     )
@@ -283,13 +294,22 @@ class ConvergenceSummary(BaseModel):
         """
         from atomate2.aims.jobs.convergence import CONVERGENCE_FILE_NAME
 
+        if calc_doc.dir_name is None:
+            raise ValueError(
+                "The calculation document has no dir_name, cannot find the "
+                f"convergence json file {CONVERGENCE_FILE_NAME}"
+            )
+        if calc_doc.output is None:
+            raise ValueError(
+                f"The calculation document in {calc_doc.dir_name} has no output."
+            )
         job_dir = calc_doc.dir_name.split(":")[-1]
 
         convergence_file = Path(job_dir) / CONVERGENCE_FILE_NAME
         if not convergence_file.exists():
             raise ValueError(
                 f"Did not find the convergence json file {CONVERGENCE_FILE_NAME}"
-                " in {calc_doc.dir_name}"
+                f" in {calc_doc.dir_name}"
             )
 
         with open(convergence_file) as file:
@@ -395,23 +415,29 @@ class AimsTaskDoc(BaseTaskDocument, StructureMetadata, MoleculeMetadata):
     """
 
     calc_code: str = "aims"
-    dir_name: str = Field(None, description="The directory for this FHI-aims task")
+    dir_name: str | None = Field(
+        None, description="The directory for this FHI-aims task"
+    )
     last_updated: str = Field(
         default_factory=datetime_str,
         description="Timestamp for this task document was last updated",
     )
-    completed: bool = Field(None, description="Whether this calculation completed")
-    completed_at: str = Field(
+    completed: bool = Field(
+        default=False, description="Whether this calculation completed"
+    )
+    completed_at: str | None = Field(
         None, description="Timestamp for when this task was completed"
     )
     input: InputDoc | None = Field(
         None, description="The input to the first calculation"
     )
-    output: OutputDoc = Field(None, description="The output of the final calculation")
-    structure: Structure | Molecule = Field(
+    output: OutputDoc | None = Field(
+        None, description="The output of the final calculation"
+    )
+    structure: Structure | Molecule | None = Field(
         None, description="Final output atoms from the task"
     )
-    state: TaskState = Field(None, description="State of this task")
+    state: TaskState | None = Field(None, description="State of this task")
     included_objects: list[AimsObject] | None = Field(
         None, description="List of FHI-aims objects included with this task document"
     )
@@ -421,10 +447,10 @@ class AimsTaskDoc(BaseTaskDocument, StructureMetadata, MoleculeMetadata):
     entry: ComputedEntry | None = Field(
         None, description="The ComputedEntry from the task doc"
     )
-    analysis: AnalysisDoc = Field(
+    analysis: AnalysisDoc | None = Field(
         None, description="Summary of structural relaxation and forces"
     )
-    task_label: str = Field(None, description="A description of the task")
+    task_label: str | None = Field(None, description="A description of the task")
     tags: list[str] | None = Field(
         None, description="Metadata tags for this task document"
     )
@@ -456,7 +482,7 @@ class AimsTaskDoc(BaseTaskDocument, StructureMetadata, MoleculeMetadata):
         cls,
         dir_name: Path | str,
         volumetric_files: Sequence[str] = _VOLUMETRIC_FILES,
-        additional_fields: dict[str, Any] = None,
+        additional_fields: dict[str, Any] | None = None,
         **aims_calculation_kwargs,
     ) -> Self:
         """Create a task document from a directory containing FHi-aims files.
@@ -511,10 +537,11 @@ class AimsTaskDoc(BaseTaskDocument, StructureMetadata, MoleculeMetadata):
             included_objects = list(aims_objects.keys())
 
         # rewrite the original structure save!
+        output_doc = OutputDoc.from_aims_calc_doc(calcs_reversed[-1])
 
-        data = {
-            "structure": calcs_reversed[-1].output.structure,
-            "meta_structure": calcs_reversed[-1].output.structure,
+        data: dict[str, Any] = {
+            "structure": output_doc.structure,
+            "meta_structure": output_doc.structure,
             "dir_name": dir_name,
             "calcs_reversed": calcs_reversed,
             "analysis": analysis,
@@ -522,7 +549,7 @@ class AimsTaskDoc(BaseTaskDocument, StructureMetadata, MoleculeMetadata):
             "completed": calcs_reversed[-1].completed,
             "completed_at": calcs_reversed[-1].completed_at,
             "input": InputDoc.from_aims_calc_doc(calcs_reversed[-1]),
-            "output": OutputDoc.from_aims_calc_doc(calcs_reversed[-1]),
+            "output": output_doc,
             "state": _get_state(calcs_reversed, analysis),
             "entry": cls.get_entry(calcs_reversed),
             "aims_objects": aims_objects,
@@ -549,11 +576,15 @@ class AimsTaskDoc(BaseTaskDocument, StructureMetadata, MoleculeMetadata):
         ComputedEntry
             A computed entry.
         """
+        calc_output = calc_docs[-1].output
+        if calc_output is None or calc_output.structure is None:
+            raise ValueError("The last calculation document has no output structure.")
+
         entry_dict = {
             "correction": 0.0,
             "entry_id": job_id,
-            "composition": calc_docs[-1].output.structure.formula,
-            "energy": calc_docs[-1].output.energy,
+            "composition": calc_output.structure.formula,
+            "energy": calc_output.energy,
             "parameters": {
                 # Required to be compatible with MontyEncoder for the ComputedEntry
                 # "run_type": str(calc_docs[-1].run_type),
@@ -571,7 +602,7 @@ class AimsTaskDoc(BaseTaskDocument, StructureMetadata, MoleculeMetadata):
     @property
     def task_type(self) -> TaskType:
         """Get the task type of the calculation."""
-        if "Relaxation calculation" in self.task_label:
+        if self.task_label and "Relaxation calculation" in self.task_label:
             return TaskType("Structure Optimization")
 
         return TaskType("Static")
@@ -664,11 +695,10 @@ def _get_max_force(calc_doc: Calculation) -> float | None:
     float
         The maximum force
     """
-    forces = calc_doc.output.forces
-    if forces is not None:
-        forces = np.array(forces)
-        return max(np.linalg.norm(forces, axis=1))
-    return None
+    if calc_doc.output is None or calc_doc.output.forces is None:
+        return None
+    forces = np.array(calc_doc.output.forces)
+    return float(np.max(np.linalg.norm(forces, axis=1)))
 
 
 def _get_state(calc_docs: list[Calculation], analysis: AnalysisDoc) -> TaskState:
@@ -689,6 +719,6 @@ def _get_state(calc_docs: list[Calculation], analysis: AnalysisDoc) -> TaskState
     all_calcs_completed = all(
         c.has_aims_completed == TaskState.SUCCESS for c in calc_docs
     )
-    if len(analysis.errors) == 0 and all_calcs_completed:
-        return TaskState.SUCCESS  # type: ignore  # noqa: PGH003
-    return TaskState.FAILED  # type: ignore  # noqa: PGH003
+    if not analysis.errors and all_calcs_completed:
+        return TaskState.SUCCESS  # type: ignore[return-value]
+    return TaskState.FAILED  # type: ignore[return-value]

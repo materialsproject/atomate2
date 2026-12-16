@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import warnings
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,7 +16,6 @@ from emmet.core.math import Matrix3D, Vector3D
 from emmet.core.types.enums import ValueEnum
 from pydantic import BaseModel, Field
 from pymatgen.core import Molecule, Structure
-from pymatgen.core.trajectory import Trajectory
 from pymatgen.electronic_structure.dos import Dos
 from pymatgen.io.aims.inputs import AimsGeometryIn
 from pymatgen.io.aims.outputs import AimsOutput
@@ -31,10 +31,10 @@ STORE_VOLUMETRIC_DATA = ("total_density",)
 def ensure_stress_full(input_stress: Sequence[float] | Matrix3D) -> Matrix3D:
     """Test if the stress if a voigt vector and if so convert it to a 3x3 matrix."""
     if np.array(input_stress).shape == (3, 3):
-        return np.array(input_stress)
+        return np.array(input_stress).tolist()
 
     xx, yy, zz, yz, xz, xy = np.array(input_stress).flatten()
-    return np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
+    return np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]]).tolist()
 
 
 class TaskState(ValueEnum):
@@ -87,14 +87,14 @@ class CalculationOutput(BaseModel):
         Structures for each ionic step"
     """
 
-    energy: float = Field(
+    energy: float | None = Field(
         None, description="The final total DFT energy for the calculation"
     )
-    energy_per_atom: float = Field(
+    energy_per_atom: float | None = Field(
         None, description="The final DFT energy per atom for the calculation"
     )
 
-    structure: Structure | Molecule = Field(
+    structure: Structure | Molecule | None = Field(
         None, description="The final structure from the calculation"
     )
 
@@ -118,7 +118,7 @@ class CalculationOutput(BaseModel):
     bandgap: float | None = Field(
         None, description="The band gap from the calculation in eV"
     )
-    cbm: float = Field(
+    cbm: float | None = Field(
         None,
         description="The conduction band minimum, or LUMO for molecules, in eV "
         "(if system is not metallic)",
@@ -129,7 +129,7 @@ class CalculationOutput(BaseModel):
         "(if system is not metallic)",
     )
     atomic_steps: list[Structure | Molecule] = Field(
-        None, description="Structures for each ionic step"
+        default_factory=list, description="Structures for each ionic step"
     )
 
     @classmethod
@@ -165,11 +165,11 @@ class CalculationOutput(BaseModel):
 
         stress = None
         if output.stress is not None:
-            stress = ensure_stress_full(output.stress).tolist()
+            stress = ensure_stress_full(output.stress)
 
         stresses = None
         if output.stresses is not None:
-            stresses = [ensure_stress_full(st).tolist() for st in output.stresses]
+            stresses = [ensure_stress_full(st) for st in output.stresses]
 
         all_forces = None
         if not any(ff is None for ff in output.all_forces):
@@ -180,7 +180,7 @@ class CalculationOutput(BaseModel):
             energy=output.final_energy,
             energy_per_atom=output.final_energy / len(structure.species),
             **electronic_output,
-            atomic_steps=output.structures,
+            atomic_steps=list(output.structures),
             forces=forces,
             stress=stress,
             stresses=stresses,
@@ -199,11 +199,11 @@ class CalculationInput(BaseModel):
         The parameters passed in the control.in file
     """
 
-    structure: Structure | Molecule = Field(
+    structure: Structure | Molecule | None = Field(
         None, description="The input structure object"
     )
     parameters: dict[str, Any] = Field(
-        {}, description="The input parameters for FHI-aims"
+        default_factory=dict, description="The input parameters for FHI-aims"
     )
 
 
@@ -229,26 +229,31 @@ class Calculation(BaseModel):
         associated with this calculation
     """
 
-    dir_name: str = Field(
+    dir_name: str | None = Field(
         None, description="The directory for this FHI-aims calculation"
     )
-    aims_version: str = Field(
+    task_name: str | None = Field(
+        None, description="The task name for this calculation"
+    )
+    aims_version: str | None = Field(
         None, description="FHI-aims version used to perform the calculation"
     )
-    has_aims_completed: TaskState = Field(
+    has_aims_completed: TaskState | None = Field(
         None, description="Whether FHI-aims completed the calculation successfully"
     )
-    completed: bool = Field(
+    completed: bool | None = Field(
         None, description="Whether FHI-aims completed the calculation successfully"
     )
-    input: CalculationInput = Field(None, description="The FHI-aims calculation input")
-    output: CalculationOutput = Field(
+    input: CalculationInput | None = Field(
+        None, description="The FHI-aims calculation input"
+    )
+    output: CalculationOutput | None = Field(
         None, description="The FHI-aims calculation output"
     )
-    completed_at: str = Field(
+    completed_at: str | None = Field(
         None, description="Timestamp for when the calculation was completed"
     )
-    output_file_paths: dict[str, str] = Field(
+    output_file_paths: dict[str, str] | None = Field(
         None,
         description="Paths (relative to dir_name) of the FHI-aims output files "
         "associated with this calculation",
@@ -260,7 +265,7 @@ class Calculation(BaseModel):
         dir_name: Path | str,
         task_name: str,
         aims_output_file: Path | str = "aims.out",
-        volumetric_files: list[str] = None,
+        volumetric_files: list[str] | None = None,
         parse_dos: str | bool = False,
         parse_bandstructure: str | bool = False,
         store_trajectory: bool = False,
@@ -338,21 +343,20 @@ class Calculation(BaseModel):
 
         dos = _parse_dos(parse_dos, aims_output)
         if dos is not None:
-            aims_objects[AimsObject.DOS] = dos  # type: ignore  # noqa: PGH003
+            aims_objects[AimsObject.DOS] = dos  # type: ignore[index]
 
         bandstructure = _parse_bandstructure(parse_bandstructure, aims_output)
         if bandstructure is not None:
-            aims_objects[AimsObject.BANDSTRUCTURE] = bandstructure  # type: ignore  # noqa: PGH003
+            aims_objects[AimsObject.BAND_STRUCTURE] = bandstructure  # type: ignore[index]
+
+        if store_trajectory:
+            aims_objects[AimsObject.TRAJECTORY] = aims_output.structures  # type: ignore[index]
 
         output_doc = CalculationOutput.from_aims_output(aims_output)
 
         has_aims_completed = (
             TaskState.SUCCESS if aims_output.completed else TaskState.FAILED
         )
-
-        if store_trajectory:
-            traj = _parse_trajectory(aims_output=aims_output)
-            aims_objects[AimsObject.TRAJECTORY] = traj  # type: ignore  # noqa: PGH003
 
         instance = cls(
             dir_name=str(dir_name),
@@ -383,7 +387,7 @@ def _get_output_file_paths(volumetric_files: list[str]) -> dict[AimsObject, str]
         A mapping between the Aims object type and the file path.
     """
     output_file_paths = {}
-    for aims_object in AimsObject:  # type: ignore  # noqa: PGH003
+    for aims_object in AimsObject:  # type: ignore[attr-defined]
         for volumetric_file in volumetric_files:
             if aims_object.name in str(volumetric_file):
                 output_file_paths[aims_object] = str(volumetric_file)
@@ -430,7 +434,10 @@ def _get_volumetric_data(
     return volumetric_data
 
 
-def _parse_dos(parse_dos: str | bool, aims_output: AimsOutput) -> Dos | None:
+def _parse_dos(
+    parse_dos: str | bool,
+    aims_output: AimsOutput,
+) -> Dos | None:
     """Parse DOS outputs from FHI-aims calculation.
 
     Parameters
@@ -445,19 +452,30 @@ def _parse_dos(parse_dos: str | bool, aims_output: AimsOutput) -> Dos | None:
 
     Returns
     -------
-    A Dos object if parse_dos is set accordingly.
+    A Dos object if parse_dos is set and the output provides one, otherwise None.
+
+    Warns
+    -----
+    UserWarning
+        If parse_dos is set but the AimsOutput object has no ``dos`` attribute. Keep for
+        compatibility with all versions of ``pymatgen.io.aims``.
     """
-    if parse_dos == "auto":
-        if len(aims_output.ionic_steps) == 0:
-            return aims_output.complete_dos
-        return None
+    # TODO: Enable DOS parsing when implemented in pymatgen.io.aims
     if parse_dos:
-        return aims_output.complete_dos
+        dos: Dos | None = getattr(aims_output, "dos", None)
+        if dos is not None:
+            return dos
+        warnings.warn(
+            "DOS parsing is not yet implemented and will return None.",
+            category=UserWarning,
+            stacklevel=2,
+        )
     return None
 
 
 def _parse_bandstructure(
-    parse_bandstructure: str | bool, aims_output: AimsOutput
+    parse_bandstructure: str | bool,
+    aims_output: AimsOutput,
 ) -> BandStructure | None:
     """
     Get the band structure.
@@ -471,23 +489,26 @@ def _parse_bandstructure(
 
     Returns
     -------
-    The bandstructure
+    The band structure if parse_bandstructure is set and the output provides one,
+    otherwise None.
+
+    Warns
+    -----
+    UserWarning
+        If parse_bandstructure is set but the AimsOutput object has no
+        ``band_structure`` attribute. Keep for compatibility with all versions of
+        ``pymatgen.io.aims``.
     """
+    # TODO: Enable BS parsing when implemented in pymatgen.io.aims
     if parse_bandstructure:
-        return aims_output.band_structure
+        band_structure: BandStructure | None = getattr(
+            aims_output, "band_structure", None
+        )
+        if band_structure is not None:
+            return band_structure
+        warnings.warn(
+            "Band structure parsing is not yet implemented and will return None.",
+            category=UserWarning,
+            stacklevel=2,
+        )
     return None
-
-
-def _parse_trajectory(aims_output: AimsOutput) -> Trajectory | None:
-    """Grab a Trajectory object given an FHI-aims output object.
-
-    Parameters
-    ----------
-    aims_ouput: .AimsOutput
-        The output object to parse
-
-    Returns
-    -------
-    The trajectory for the calculation
-    """
-    return aims_output.structures
