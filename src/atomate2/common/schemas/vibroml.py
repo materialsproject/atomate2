@@ -143,3 +143,76 @@ class PhononStabilityDoc(StructureMetadata):
             soft_modes=soft_modes,
             vibroml_version=vibroml_version,
         )
+
+
+class SoftModeCandidate(BaseModel):
+    """A structure displaced along a soft mode and relaxed."""
+
+    label: str = Field(description="High-symmetry point of the soft mode")
+    q_point: list[float] = Field(description="q-point of the soft mode (fractional)")
+    band_index: int = Field(description="Band index of the soft mode")
+    frequency: float = Field(description="Frequency of the soft mode (THz)")
+    amplitude: float = Field(
+        description="Largest atomic displacement of the initial distortion (A); "
+        "negative for a displacement along -u"
+    )
+    supercell: list[int] = Field(description="Diagonal supercell of the distortion")
+    energy_per_atom: float | None = Field(
+        None, description="Energy per atom after relaxation (eV/atom)"
+    )
+    energy_change: float | None = Field(
+        None,
+        description="Energy per atom relative to the relaxed undistorted structure "
+        "(eV/atom)",
+    )
+    status: str = Field(
+        description="'lower' (below the reference by more than the tolerance), "
+        "'not_lower', 'excluded' (energy drop larger than the allowed maximum, "
+        "likely decomposition) or 'failed' (no energy)"
+    )
+
+
+class SoftModeIteration(BaseModel):
+    """One iteration of soft-mode following."""
+
+    iteration: int = Field(description="Iteration number, starting at 1")
+    structure: Structure = Field(description="Structure whose phonons were analysed")
+    is_dynamically_stable: bool = Field(description="Stability of that structure")
+    soft_modes: list[SoftMode] = Field(description="Its soft modes")
+    reference_energy_per_atom: float | None = Field(
+        None, description="Energy per atom of the relaxed structure (eV/atom)"
+    )
+    candidates: list[SoftModeCandidate] = Field(
+        default_factory=list, description="Displaced and relaxed structures"
+    )
+    selected_candidate: int | None = Field(
+        None, description="Index of the candidate followed in the next iteration"
+    )
+
+
+class SoftModeFollowingDoc(StructureMetadata):
+    """Result of soft-mode following with VibroML."""
+
+    structure: Structure | None = Field(
+        None, description="Final structure (the last one analysed)"
+    )
+    initial_structure: Structure | None = Field(None, description="Input structure")
+    is_dynamically_stable: bool | None = Field(
+        None, description="Stability of the final structure"
+    )
+    stop_reason: str | None = Field(
+        None,
+        description="'stable', 'no_lower_energy_distortion', 'no_candidates' or "
+        "'max_iterations'",
+    )
+    energy_change_per_atom: float | None = Field(
+        None,
+        description="Energy per atom of the final structure relative to the relaxed "
+        "input structure (eV/atom), when both are known",
+    )
+    iterations: list[SoftModeIteration] = Field(
+        default_factory=list, description="All iterations"
+    )
+    final_stability: PhononStabilityDoc | None = Field(
+        None, description="Stability analysis of the final structure"
+    )
