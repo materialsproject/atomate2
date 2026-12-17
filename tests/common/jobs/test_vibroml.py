@@ -1,0 +1,112 @@
+"""Tests for the VibroML dynamical-stability analysis of phonons."""
+
+import json
+
+import numpy as np
+import pytest
+from jobflow import run_locally
+from monty.json import MontyDecoder, jsanitize
+from pymatgen.core import Lattice, Structure
+from pymatgen.io.ase import AseAtomsAdaptor
+
+pytest.importorskip("vibroml.api")
+
+from ase.calculators.emt import EMT
+from phonopy import Phonopy
+from pymatgen.io.phonopy import get_phonopy_structure, get_pmg_structure
+
+from atomate2.common.jobs.vibroml import (
+    analyze_phonon_stability,
+    get_phonopy_from_phonon_doc,
+)
+from atomate2.common.schemas.phonons import ForceConstants, PhononBSDOSDoc
+from atomate2.common.schemas.vibroml import PhononStabilityDoc
+
+
+def _emt_phonon_doc(structure: Structure, supercell: list[int]) -> PhononBSDOSDoc:
+    """Phonon document with EMT force constants (stands in for a phonon workflow)."""
+    phonon = Phonopy(
+        get_phonopy_structure(structure),
+        supercell_matrix=np.diag(supercell),
+        primitive_matrix=np.eye(3),
+    )
+    phonon.generate_displacements(distance=0.01)
+    forces = []
+    for cell in phonon.supercells_with_displacements:
+        atoms = AseAtomsAdaptor.get_atoms(get_pmg_structure(cell))
+        atoms.calc = EMT()
+        forces.append(atoms.get_forces())
+    phonon.forces = forces
+    phonon.produce_force_constants()
+    phonon.symmetrize_force_constants()
+    return PhononBSDOSDoc(
+        structure=structure,
+        supercell_matrix=np.diag(supercell).tolist(),
+        primitive_matrix=np.eye(3).tolist(),
+        force_constants=ForceConstants(phonon.force_constants.tolist()),
+    )
+
+
+@pytest.fixture(scope="module")
+def stable_doc():
+    # fcc Cu at the EMT lattice constant (primitive cell)
+    structure = Structure(
+        Lattice([[0, 1.805, 1.805], [1.805, 0, 1.805], [1.805, 1.805, 0]]),
+        ["Cu"],
+        [[0, 0, 0]],
+    )
+    return _emt_phonon_doc(structure, [4, 4, 4])
+
+
+@pytest.fixture(scope="module")
+def unstable_doc():
+    # simple-cubic Cu: unstable at M and X
+    structure = Structure(Lattice.cubic(2.40), ["Cu"], [[0, 0, 0]])
+    return _emt_phonon_doc(structure, [4, 4, 4])
+
+
+def test_stable_structure(stable_doc, clean_dir):
+    response = run_locally(
+        analyze_phonon_stability(stable_doc), create_folders=True, ensure_success=True
+    )
+    doc = next(iter(response.values()))[1].output
+    assert isinstance(doc, PhononStabilityDoc)
+    assert doc.is_dynamically_stable
+    assert doc.soft_modes == []
+    assert doc.soft_fraction == 0
+    assert doc.min_frequency_special_points > -0.1
+    assert set(doc.special_points) == {"G", "K", "L", "U", "W", "X"}
+
+
+def test_unstable_structure(unstable_doc, clean_dir):
+    response = run_locally(
+        analyze_phonon_stability(unstable_doc, threshold=-0.1),
+        create_folders=True,
+        ensure_success=True,
+    )
+    doc = next(iter(response.values()))[1].output
+    assert not doc.is_dynamically_stable
+    assert doc.soft_fraction > 0
+    labels = [m.label for m in doc.soft_modes]
+    assert labels[:2] == ["M", "X"]
+    freqs = [m.frequency for m in doc.soft_modes]
+    assert freqs == sorted(freqs)
+    assert freqs[0] == pytest.approx(doc.special_points["M"].frequencies[0])
+    m_mode = doc.soft_modes[0]
+    assert m_mode.eigenvector.shape == (1, 3)
+    assert m_mode.supercell == [2, 2, 1]
+    # the document survives jobflow's storage path (jsanitize -> JSON -> decode)
+    stored = json.loads(json.dumps(jsanitize(doc, strict=True, allow_bson=True)))
+    restored = PhononStabilityDoc.model_validate(MontyDecoder().process_decoded(stored))
+    assert restored.soft_modes == doc.soft_modes
+    np.testing.assert_allclose(restored.soft_modes[0].eigenvector, m_mode.eigenvector)
+
+
+def test_missing_force_constants():
+    doc = PhononBSDOSDoc(
+        structure=Structure(Lattice.cubic(3), ["Cu"], [[0, 0, 0]]),
+        supercell_matrix=np.eye(3).tolist(),
+        primitive_matrix=np.eye(3).tolist(),
+    )
+    with pytest.raises(ValueError, match="store_force_constants"):
+        get_phonopy_from_phonon_doc(doc)
