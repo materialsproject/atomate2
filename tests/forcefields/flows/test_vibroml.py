@@ -276,3 +276,23 @@ def test_slab_keeps_vacuum_axis(clean_dir):
         assert iteration.structure.lattice.c == pytest.approx(30, abs=1e-6)
         assert iteration.structure.lattice.alpha == pytest.approx(90, abs=1e-6)
     assert doc.structure.lattice.c == pytest.approx(30, abs=1e-6)
+
+
+def test_follow_from_existing_phonon_calculation(clean_dir):
+    # a phonon workflow run earlier in the same flow is reused for iteration 1
+    from jobflow import Flow
+
+    from atomate2.forcefields.flows.phonons import PhononMaker
+
+    sc_cu = Structure(Lattice.cubic(2.40), ["Cu"], [[0, 0, 0]])
+    phonons = PhononMaker.from_force_field_name(EMT, min_length=8.0).make(sc_cu)
+    maker = _emt_maker(max_iterations=1, amplitudes=(0.2,))
+    following = maker.make_from_phonon_doc(phonons.output)
+    # no phonon calculation of its own: the analysis and the following step only
+    assert len(following.jobs) == 2
+    assert following.jobs[0].name == "analyze_phonon_stability"
+    doc = _output(Flow([phonons, following], following.output))
+    first = doc.iterations[0]
+    assert [m.label for m in first.soft_modes][:2] == ["M", "X"]
+    assert first.selected_candidate is not None
+    assert doc.energy_change_per_atom < 0

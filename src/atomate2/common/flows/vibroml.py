@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from pymatgen.core import Structure
 
     from atomate2.common.flows.phonons import BasePhononMaker
+    from atomate2.common.schemas.phonons import PhononBSDOSDoc
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +114,29 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
         """
         return self._iteration(structure, 1, [], structure, None, None)
 
+    def make_from_phonon_doc(self, phonon_doc: PhononBSDOSDoc) -> Flow:
+        """Make the flow from an existing phonon calculation.
+
+        The first iteration analyses ``phonon_doc`` instead of computing the
+        phonons; later iterations use ``phonon_maker``.
+
+        Parameters
+        ----------
+        phonon_doc: PhononBSDOSDoc
+            Output of a phonon workflow run with ``store_force_constants=True``
+            (or a reference to it, e.g. ``phonon_flow.output``). Its structure is
+            the structure to stabilise; it should be relaxed with the settings of
+            ``phonon_maker``.
+
+        Returns
+        -------
+        Flow
+            The flow; its output is a SoftModeFollowingDoc.
+        """
+        return self._iteration(
+            phonon_doc.structure, 1, [], phonon_doc.structure, None, None, phonon_doc
+        )
+
     def _iteration(
         self,
         structure: Structure,
@@ -121,15 +145,22 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
         initial_structure: Structure,
         initial_energy: float | None,
         current_energy: float | None,
+        phonon_doc: PhononBSDOSDoc | None = None,
     ) -> Flow:
-        supercell_matrix = (
-            _slab_supercell_matrix(structure, self.phonon_maker.min_length or 20.0)
-            if self.slab
-            else None
-        )
-        phonons = self.phonon_maker.make(structure, supercell_matrix=supercell_matrix)
+        jobs = []
+        if phonon_doc is None:
+            supercell_matrix = (
+                _slab_supercell_matrix(structure, self.phonon_maker.min_length or 20.0)
+                if self.slab
+                else None
+            )
+            phonons = self.phonon_maker.make(
+                structure, supercell_matrix=supercell_matrix
+            )
+            jobs.append(phonons)
+            phonon_doc = phonons.output
         stability = analyze_phonon_stability(
-            phonons.output, threshold=self.threshold, slab=self.slab
+            phonon_doc, threshold=self.threshold, slab=self.slab
         )
         step = self.follow(
             stability.output,
@@ -140,7 +171,7 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
             current_energy,
         )
         return Flow(
-            [phonons, stability, step], step.output, name=f"{self.name} {iteration}"
+            [*jobs, stability, step], step.output, name=f"{self.name} {iteration}"
         )
 
     @job
