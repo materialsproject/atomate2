@@ -1,5 +1,6 @@
 """Tests for soft-mode following with VibroML (EMT stands in for a force field)."""
 
+import numpy as np
 import pytest
 from jobflow import JobStore, run_locally
 from maggma.stores import MemoryStore
@@ -9,7 +10,11 @@ from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
 pytest.importorskip("vibroml.api")
 
 from atomate2.common.schemas.vibroml import SoftModeFollowingDoc
-from atomate2.forcefields.flows.vibroml import GASoftModeMaker, SoftModeFollowingMaker
+from atomate2.forcefields.flows.vibroml import (
+    GASoftModeMaker,
+    MDStabilityMaker,
+    SoftModeFollowingMaker,
+)
 
 # any ASE calculator can be given as a monty-style dict
 EMT = {"@module": "ase.calculators.emt", "@callable": "EMT"}
@@ -158,3 +163,70 @@ def test_decomposed_structures_labelled_or_excluded():
         [candidate], relaxations, 0.0, pristine, exclude_decomposed=True
     )
     assert (excluded.status, excluded.exclusion_reason) == ("excluded", "decomposed")
+
+
+def test_md_stability_of_fcc_cu(clean_dir):
+    from ase.build import bulk
+    from pymatgen.io.ase import AseAtomsAdaptor
+
+    fcc_cu = AseAtomsAdaptor.get_structure(bulk("Cu", "fcc", a=3.61, cubic=True))
+    # 0.5 ps: 50 NVT steps (heating), 50 NPT steps, 400 production steps
+    maker = MDStabilityMaker(
+        force_field_name=EMT, supercell_matrix=(3, 3, 3), time=0.5, seed=1
+    )
+    flow = maker.make(fcc_cu)
+    assert [j.name for j in flow.jobs] == [
+        "force field MD stability NVT heating",
+        "force field MD stability NPT equilibration",
+        "force field MD stability NPT production",
+        "analyze_md_stability",
+    ]
+    heating = flow.jobs[0].maker.temperature
+    assert heating[0] == 1.0  # linear heating over 35 steps (70% of 50)
+    assert heating[35] == 300.0
+    assert heating[-1] == 300.0
+
+    store = JobStore(MemoryStore(), additional_stores={"data": MemoryStore()})
+    run_locally(flow, store=store, create_folders=True, ensure_success=True)
+    doc = flow.output.resolve(store)
+    # the verdict of so small and short a run is borderline (RDF and symmetry);
+    # the run itself must be stable in RMSD and volume
+    assert doc.verdict in ("STABLE", "UNSTABLE")
+    assert set(doc.criteria) == {
+        "rmsd_stable",
+        "volume_stable",
+        "rdf_stable",
+        "symmetry_stable",
+    }
+    assert doc.criteria["rmsd_stable"]
+    assert doc.criteria["volume_stable"]
+    assert doc.initial_space_group == "Fm-3m"
+    assert doc.production_time == pytest.approx(0.4)
+    assert 0.05 < doc.rmsd_mean < 0.3
+    assert len(doc.averaged_structure) == 108
+
+    # the production continues from the velocities of the equilibration
+    equilibrated = flow.jobs[1].output.resolve(store).output.structure
+    production = flow.jobs[2].output.resolve(store)
+    temperatures = [
+        f["temperature"] for f in production.objects["trajectory"].frame_properties
+    ]
+    assert temperatures[0] == pytest.approx(
+        equilibrated.to_ase_atoms().get_temperature(), rel=0.05
+    )
+    assert 100 < np.mean(temperatures) < 500
+
+
+def test_md_stability_slab_keeps_vacuum_axis(clean_dir):
+    slab = Structure(
+        Lattice.hexagonal(2.55, 30),
+        ["Cu"] * 3,
+        [[0, 0, 0.42], [1 / 3, 2 / 3, 0.48], [2 / 3, 1 / 3, 0.54]],
+    )
+    maker = MDStabilityMaker(
+        force_field_name=EMT, supercell_matrix=(3, 3, 1), time=0.3, slab=True
+    )
+    doc = _output(maker.make(slab))
+    assert doc.slab
+    # the barostat does not act along the vacuum axis
+    assert doc.averaged_structure.lattice.c == pytest.approx(30, abs=1e-6)

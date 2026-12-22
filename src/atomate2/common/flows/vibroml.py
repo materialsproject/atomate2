@@ -5,12 +5,15 @@ VibroML, displaces the structure along its softest modes (in supercells commensu
 with their q-points), relaxes the distorted structures and continues with the lowest
 in energy, until the structure is dynamically stable, no distortion lowers the
 energy, or the iteration limit is reached.
+
+The MD stability flow runs VibroML's MD protocol (NVT heating, NPT equilibration,
+NPT production) and gives its stability verdict.
 """
 
 from __future__ import annotations
 
 import logging
-from abc import ABC
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -19,6 +22,7 @@ from jobflow import Flow, Maker, OnMissing, Response, job
 from pymatgen.io.ase import AseAtomsAdaptor
 
 from atomate2.common.jobs.vibroml import (
+    analyze_md_stability,
     analyze_phonon_stability,
     generate_soft_mode_structures,
     run_soft_mode_relaxations,
@@ -626,3 +630,162 @@ def _finish(
         iterations=[SoftModeIteration.model_validate(h) for h in history],
         final_stability=stability_doc,
     )
+
+
+@dataclass
+class BaseMDStabilityMaker(Maker, ABC):
+    """
+    Maker for VibroML's MD stability analysis.
+
+    As VibroML's ``--method md_stability``: the structure is repeated into a
+    supercell with Maxwell-Boltzmann velocities at 10 K and run in three stages with
+    a 1 fs time step: NVT (Berendsen thermostat, 50 fs) heating linearly from 1 K to
+    ``temperature`` over 70% of the stage and holding it; NPT equilibration; and NPT
+    production (ASE NPT, Nose-Hoover thermostat 50 fs, Parrinello-Rahman barostat
+    with ``pfactor`` 75 fs^2). The equilibration takes ``equilibration_fraction`` of
+    ``time``, split equally between the NVT and NPT stages. The production
+    trajectory (about 1000 frames) gives the verdict: STABLE or UNSTABLE from the
+    RMSD, the volume fluctuations, the RDF and the space group of the averaged
+    structure (see :obj:`.analyze_md_stability`).
+
+    Parameters
+    ----------
+    name: str
+        Name of the flows produced by this maker.
+    supercell_matrix: tuple[int, int, int]
+        Diagonal of the MD supercell matrix.
+    temperature: float
+        Temperature (K).
+    pressure: float
+        Pressure (GPa).
+    time: float
+        Total simulated time (ps).
+    equilibration_fraction: float
+        Fraction of ``time`` used for equilibration.
+    slab: bool
+        2D slab with vacuum along the third cell vector: the barostat does not act
+        along it.
+    rmsd_threshold, volume_threshold, rdf_threshold: float
+        Thresholds of the verdict (A, %, correlation).
+    seed: int | None
+        Seed of the initial velocities.
+    """
+
+    name: str = "MD stability"
+    supercell_matrix: tuple[int, int, int] = (2, 2, 2)
+    temperature: float = 300.0
+    pressure: float = 0.0
+    time: float = 10.0
+    equilibration_fraction: float = 0.2
+    slab: bool = False
+    rmsd_threshold: float = 1.0
+    volume_threshold: float = 6.0
+    rdf_threshold: float = 0.5
+    seed: int | None = None
+
+    def make(self, structure: Structure) -> Flow:
+        """Make the MD stability flow.
+
+        Parameters
+        ----------
+        structure: Structure
+            The structure to test, relaxed with the same method as the MD.
+
+        Returns
+        -------
+        Flow
+            The flow; its output is an MDStabilityDoc.
+        """
+        from ase import units
+
+        time_step = 1.0
+        total = self.time * 1000
+        equilibration = total * self.equilibration_fraction
+        nvt_steps = int(equilibration * 0.5 / time_step)
+        npt_steps = int(equilibration * 0.5 / time_step)
+        production_steps = int((total - equilibration) / time_step)
+        ramp_steps = max(1, int(nvt_steps * 0.7))
+        # linear heating from 1 K over ramp_steps, then constant
+        heating = np.minimum(
+            1.0 + (self.temperature - 1.0) * np.arange(nvt_steps + 1) / ramp_steps,
+            self.temperature,
+        ).tolist()
+        npt_kwargs = {"ttime": 50 * units.fs, "pfactor": 75 * units.fs**2}
+        if self.slab:
+            npt_kwargs["mask"] = (1, 1, 0)
+        stages = [
+            ("NVT heating", "nvt", "berendsen", nvt_steps, heating,
+             {"taut": 50 * units.fs}, max(1, nvt_steps // 500), False),
+            ("NPT equilibration", "npt", "nose-hoover", npt_steps, self.temperature,
+             npt_kwargs, max(1, npt_steps // 200), False),
+            ("NPT production", "npt", "nose-hoover", production_steps,
+             self.temperature, npt_kwargs, max(1, production_steps // 1000), True),
+        ]  # fmt: skip
+
+        supercell = _md_supercell(structure, self.supercell_matrix, self.seed)
+        jobs, current = [], supercell
+        for (
+            name,
+            ensemble,
+            dynamics,
+            n_steps,
+            temperature,
+            kwargs,
+            interval,
+            store,
+        ) in stages:
+            md_job = self.md_maker(
+                ensemble=ensemble,
+                dynamics=dynamics,
+                n_steps=n_steps,
+                time_step=time_step,
+                temperature=temperature,
+                pressure=self.pressure * 10,  # kbar
+                ase_md_kwargs=dict(kwargs),
+                traj_interval=interval,
+                store_trajectory="partial" if store else "no",
+            ).make(current)
+            md_job.name = f"{self.name} {name}"
+            jobs.append(md_job)
+            current = md_job.output.structure
+        analysis = analyze_md_stability(
+            jobs[-1].output,
+            supercell,
+            structure,
+            supercell_matrix=list(self.supercell_matrix),
+            temperature=self.temperature,
+            pressure=self.pressure,
+            time_step=time_step,
+            traj_interval=stages[-1][6],
+            slab=self.slab,
+            rmsd_threshold=self.rmsd_threshold,
+            volume_threshold=self.volume_threshold,
+            rdf_threshold=self.rdf_threshold,
+        )
+        return Flow([*jobs, analysis], analysis.output, name=self.name)
+
+    @abstractmethod
+    def md_maker(self, **kwargs) -> Maker:
+        """Return the MD maker of one stage.
+
+        Parameters
+        ----------
+        **kwargs
+            ensemble, dynamics, n_steps, time_step (fs), temperature (K, a number
+            or a per-step schedule), pressure (kbar), ase_md_kwargs, traj_interval
+            and store_trajectory, as in :obj:`.AseMDMaker`.
+        """
+
+
+def _md_supercell(
+    structure: Structure, supercell_matrix: tuple[int, int, int], seed: int | None
+) -> Structure:
+    """MD supercell with Maxwell-Boltzmann velocities at 10 K, as VibroML."""
+    from ase.md.velocitydistribution import MaxwellBoltzmannDistribution, Stationary
+
+    atoms = AseAtomsAdaptor.get_atoms(structure * supercell_matrix)
+    MaxwellBoltzmannDistribution(
+        atoms, temperature_K=10.0, rng=np.random.default_rng(seed)
+    )
+    Stationary(atoms)
+    return AseAtomsAdaptor.get_structure(atoms)

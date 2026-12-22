@@ -247,3 +247,76 @@ class SoftModeFollowingDoc(StructureMetadata):
     final_stability: PhononStabilityDoc | None = Field(
         None, description="Stability analysis of the final structure"
     )
+
+
+class MDStabilityDoc(StructureMetadata):
+    """Stability verdict of an MD run, as VibroML's MD stability analysis."""
+
+    structure: Structure | None = Field(
+        None, description="Structure the MD supercell was built from"
+    )
+    supercell_matrix: list[int] | None = Field(
+        None, description="Diagonal of the MD supercell matrix"
+    )
+    temperature: float | None = Field(None, description="Temperature (K)")
+    pressure: float | None = Field(None, description="Pressure (GPa)")
+    slab: bool | None = Field(
+        None, description="2D slab (no barostat along the third cell vector)"
+    )
+    production_time: float | None = Field(
+        None, description="Length of the production run (ps)"
+    )
+    verdict: str | None = Field(None, description="'STABLE' or 'UNSTABLE'")
+    is_stable: bool | None = Field(None, description="True if the verdict is STABLE")
+    confidence: str | None = Field(
+        None, description="'HIGH', 'MODERATE' or 'LOW' (from the criteria passed)"
+    )
+    criteria: dict[str, bool] | None = Field(
+        None,
+        description="rmsd_stable (mean RMSD from the initial supercell below the "
+        "threshold, non-increasing), volume_stable (largest volume fluctuation "
+        "below the threshold), rdf_stable (RDF correlation of the averaged "
+        "structure with the initial one above the threshold), symmetry_stable "
+        "(averaged structure keeps the initial space group at some tolerance)",
+    )
+    reasoning: list[str] | None = Field(None, description="One line per criterion")
+    thresholds: dict[str, float] | None = Field(
+        None, description="rmsd (A), volume (%) and rdf thresholds"
+    )
+    rmsd_mean: float | None = Field(None, description="Mean RMSD (A)")
+    rmsd_std: float | None = Field(None, description="Standard deviation of the RMSD")
+    rmsd_trend: float | None = Field(
+        None, description="Slope of the RMSD over the second half (A per frame)"
+    )
+    volume_max_change: float | None = Field(
+        None,
+        description="Largest volume fluctuation from the average of the first "
+        "500 fs of production (%)",
+    )
+    volume_mean_change: float | None = Field(
+        None, description="Mean volume fluctuation (%)"
+    )
+    rdf_correlation: float | None = Field(
+        None, description="RDF correlation of the averaged and initial structures"
+    )
+    initial_space_group: str | None = Field(
+        None, description="Space group of the initial structure (tolerance 0.01 A)"
+    )
+    symmetry_sweep: list[dict[str, Any]] | None = Field(
+        None,
+        description="Space group of the averaged structure at each tolerance "
+        "(tolerance, symbol, number, match)",
+    )
+    energy_mean: float | None = Field(
+        None, description="Mean potential energy per atom of production (eV/atom)"
+    )
+    energy_std: float | None = Field(
+        None, description="Its standard deviation (eV/atom)"
+    )
+    energy_drift: float | None = Field(
+        None, description="Slope of the energy per atom (eV/atom per frame)"
+    )
+    averaged_structure: Structure | None = Field(
+        None, description="Average of the last production frames"
+    )
+    vibroml_version: str | None = Field(None, description="VibroML version used")

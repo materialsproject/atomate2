@@ -1,4 +1,4 @@
-"""Soft-mode following and GA search with VibroML using machine-learned force fields."""
+"""VibroML soft-mode following, GA search and MD stability with force fields."""
 
 from __future__ import annotations
 
@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING
 
 from atomate2.common.flows.vibroml import (
     BaseGASoftModeMaker,
+    BaseMDStabilityMaker,
     BaseSoftModeFollowingMaker,
 )
 from atomate2.forcefields.flows.phonons import PhononMaker
 from atomate2.forcefields.jobs import ForceFieldRelaxMaker
+from atomate2.forcefields.md import ForceFieldMDMaker
 
 if TYPE_CHECKING:
     from typing import Self
@@ -118,3 +120,31 @@ class GASoftModeMaker(_FromForceFieldMixin, BaseGASoftModeMaker):
     relax_maker: ForceFieldRelaxMaker = field(
         default_factory=lambda: ForceFieldRelaxMaker(force_field_name="CHGNet")
     )
+
+
+@dataclass
+class MDStabilityMaker(BaseMDStabilityMaker):
+    """
+    VibroML's MD stability analysis with a machine-learned force field.
+
+    See :obj:`.BaseMDStabilityMaker` for the protocol and parameters.
+
+    Parameters
+    ----------
+    force_field_name: str or .MLFF or dict
+        The force field.
+    calculator_kwargs: dict
+        Keyword arguments of the calculator.
+    """
+
+    name: str = "force field MD stability"
+    force_field_name: str | MLFF | dict = "CHGNet"
+    calculator_kwargs: dict = field(default_factory=dict)
+
+    def md_maker(self, **kwargs) -> ForceFieldMDMaker:
+        """Return the force-field MD maker of one stage."""
+        return ForceFieldMDMaker(
+            force_field_name=self.force_field_name,
+            calculator_kwargs=self.calculator_kwargs,
+            **kwargs,
+        )

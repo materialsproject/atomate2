@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from jobflow import Flow, Response, job
@@ -10,9 +10,10 @@ from phonopy import Phonopy
 from pymatgen.io.ase import AseAtomsAdaptor
 from pymatgen.io.phonopy import get_phonopy_structure, get_pmg_structure
 
-from atomate2.common.schemas.vibroml import PhononStabilityDoc
+from atomate2.common.schemas.vibroml import MDStabilityDoc, PhononStabilityDoc
 
 if TYPE_CHECKING:
+    from ase import Atoms
     from jobflow import Maker
     from pymatgen.core import Structure
 
@@ -202,3 +203,122 @@ def run_soft_mode_relaxations(
         "structures": structures,
     }
     return Response(replace=Flow(jobs, outputs))
+
+
+def _trajectory_frames(md_doc: Any) -> list[Atoms]:
+    """Frames of the trajectory of an ASE MD task document, with their energies."""
+    from ase.calculators.singlepoint import SinglePointCalculator
+
+    from atomate2.ase.schemas import AseObject
+
+    objects = md_doc.objects or {}
+    trajectory = objects.get(AseObject.TRAJECTORY, objects.get("trajectory"))
+    if trajectory is None:
+        raise ValueError(
+            "The MD task document has no trajectory; run the MD with "
+            "store_trajectory other than 'no'."
+        )
+    if hasattr(trajectory, "to_pmg"):  # emmet AtomTrajectory
+        trajectory = trajectory.to_pmg(frame_props=("energy",))
+    frames = []
+    for i in range(len(trajectory)):
+        atoms = AseAtomsAdaptor.get_atoms(trajectory.get_structure(i))
+        energy = (trajectory.frame_properties or [{}] * len(trajectory))[i].get(
+            "energy"
+        )
+        if energy is not None:
+            atoms.calc = SinglePointCalculator(atoms, energy=energy)
+        frames.append(atoms)
+    return frames
+
+
+@job(output_schema=MDStabilityDoc, data=["averaged_structure"])
+def analyze_md_stability(
+    md_doc: Any,
+    supercell: Structure,
+    structure: Structure,
+    supercell_matrix: list[int],
+    temperature: float,
+    pressure: float,
+    time_step: float,
+    traj_interval: int,
+    slab: bool = False,
+    rmsd_threshold: float = 1.0,
+    volume_threshold: float = 6.0,
+    rdf_threshold: float = 0.5,
+) -> MDStabilityDoc:
+    """Stability verdict of a production MD run with VibroML.
+
+    Parameters
+    ----------
+    md_doc: AseStructureTaskDoc
+        Output of the production MD job, with its trajectory.
+    supercell: Structure
+        The MD supercell before the run (reference of the RMSD).
+    structure: Structure
+        The structure the supercell was built from (reference of the RDF and the
+        space group).
+    supercell_matrix: list[int]
+        Diagonal of the supercell matrix (recorded in the document).
+    temperature, pressure: float
+        Temperature (K) and pressure (GPa) of the run (recorded in the document).
+    time_step: float
+        MD time step (fs).
+    traj_interval: int
+        Steps between trajectory frames.
+    slab: bool
+        Whether the run kept the third cell vector fixed (recorded in the document).
+    rmsd_threshold, volume_threshold, rdf_threshold: float
+        Thresholds of the criteria (A, %, correlation); VibroML's defaults.
+
+    Returns
+    -------
+    MDStabilityDoc
+        The verdict, the criteria and the metrics behind them.
+    """
+    from importlib.metadata import version
+
+    from vibroml.api import md_stability
+
+    frames = _trajectory_frames(md_doc)
+    res = md_stability(
+        frames,
+        AseAtomsAdaptor.get_atoms(supercell),
+        AseAtomsAdaptor.get_atoms(structure),
+        timestep_fs=time_step,
+        sampling_interval=traj_interval,
+        rmsd_threshold=rmsd_threshold,
+        volume_threshold=volume_threshold,
+        rdf_threshold=rdf_threshold,
+    )
+    sweep = res["symmetry"]["matches"] or []
+    return MDStabilityDoc.from_structure(
+        meta_structure=structure,
+        structure=structure,
+        supercell_matrix=list(supercell_matrix),
+        temperature=temperature,
+        pressure=pressure,
+        slab=slab,
+        production_time=(len(frames) - 1) * traj_interval * time_step / 1000,
+        verdict=res["verdict"],
+        is_stable=res["verdict"] == "STABLE",
+        confidence=res["confidence"],
+        criteria=res["criteria"],
+        reasoning=res["reasoning"],
+        thresholds={
+            "rmsd": rmsd_threshold,
+            "volume": volume_threshold,
+            "rdf": rdf_threshold,
+        },
+        **res["metrics"],
+        initial_space_group=res["symmetry"]["initial_sg_symbol"],
+        symmetry_sweep=[{k: _plain(v) for k, v in m.items()} for m in sweep],
+        **(res["energy"] or {}),
+        averaged_structure=AseAtomsAdaptor.get_structure(res["averaged_structure"]),
+        vibroml_version=version("vibroml"),
+    )
+
+
+def _plain(value: Any) -> Any:
+    """Python scalar of a numpy scalar."""
+    return value.item() if hasattr(value, "item") else value
