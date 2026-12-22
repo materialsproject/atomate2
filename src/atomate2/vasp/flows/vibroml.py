@@ -19,7 +19,9 @@ class SoftModeFollowingMaker(BaseSoftModeFollowingMaker):
 
     See :obj:`.BaseSoftModeFollowingMaker` for the procedure and parameters. The
     default phonon maker relaxes each structure before its phonons (the default
-    ``bulk_relax_maker`` of :obj:`.PhononMaker`) and stores the force constants.
+    ``bulk_relax_maker`` of
+    :obj:`~atomate2.vasp.flows.phonons.PhononMaker`) and stores the force
+    constants.
 
     The MD stability workflow of VibroML is available only with force fields,
     because it uses the ASE MD protocol. For 2D slabs, VASP cannot keep the vacuum
@@ -30,9 +32,10 @@ class SoftModeFollowingMaker(BaseSoftModeFollowingMaker):
     ----------
     name: str
         Name of the flows produced by this maker.
-    phonon_maker: PhononMaker
+    phonon_maker: .PhononMaker
         VASP phonon maker of each structure. It must store the force constants;
-        the default is a :obj:`.PhononMaker` with ``store_force_constants=True``.
+        the default is a :obj:`~atomate2.vasp.flows.phonons.PhononMaker` with
+        ``store_force_constants=True``.
     relax_maker: TightRelaxMaker
         VASP relaxation of the distorted structures and the reference. The tight
         relaxation converges the flat energy surface along soft modes.
@@ -58,9 +61,10 @@ class GASoftModeMaker(BaseGASoftModeMaker):
     ----------
     name: str
         Name of the flows produced by this maker.
-    phonon_maker: PhononMaker
+    phonon_maker: .PhononMaker
         VASP phonon maker of each structure. It must store the force constants;
-        the default is a :obj:`.PhononMaker` with ``store_force_constants=True``.
+        the default is a :obj:`~atomate2.vasp.flows.phonons.PhononMaker` with
+        ``store_force_constants=True``.
     relax_maker: TightRelaxMaker
         VASP relaxation of the GA individuals and the reference. The tight
         relaxation converges the flat energy surface along soft modes.

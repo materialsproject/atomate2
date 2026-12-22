@@ -52,7 +52,7 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
     ----------
     name: str
         Name of the flows produced by this maker.
-    phonon_maker: BasePhononMaker
+    phonon_maker: .BasePhononMaker
         Maker of the phonon calculation of each structure. It must store the force
         constants (``store_force_constants=True``).
     relax_maker: Maker

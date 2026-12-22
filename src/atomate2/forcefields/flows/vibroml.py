@@ -57,7 +57,8 @@ class _FromForceFieldMixin:
             (passed to the ASE relaxer, e.g. ``fmax``; default ``{"fmax": 1e-3}``).
             These relaxations use BFGS with up to 2000 steps.
         phonon_kwargs : dict | None
-            Additional keyword arguments of :obj:`.PhononMaker`.
+            Additional keyword arguments of the force-field phonon maker,
+            :obj:`~atomate2.forcefields.flows.phonons.PhononMaker`.
         slab : bool
             2D slab with vacuum along the third cell vector, which must be
             perpendicular to the first two. The maker analyses the phonons on a
@@ -110,7 +111,7 @@ class SoftModeFollowingMaker(_FromForceFieldMixin, BaseSoftModeFollowingMaker):
     ----------
     name: str
         Name of the flows produced by this maker.
-    phonon_maker: PhononMaker
+    phonon_maker: .PhononMaker
         Force-field phonon maker of each structure.
     relax_maker: ForceFieldRelaxMaker
         Force-field relaxation of the distorted structures and the reference.
@@ -134,7 +135,7 @@ class GASoftModeMaker(_FromForceFieldMixin, BaseGASoftModeMaker):
     ----------
     name: str
         Name of the flows produced by this maker.
-    phonon_maker: PhononMaker
+    phonon_maker: .PhononMaker
         Force-field phonon maker of each structure.
     relax_maker: ForceFieldRelaxMaker
         Force-field relaxation of the GA individuals and the reference.
