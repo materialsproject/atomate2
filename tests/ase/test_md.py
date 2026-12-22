@@ -219,3 +219,57 @@ def test_ase_npt_maker(calculator_name, lj_fcc_ne_pars, fcc_ne_structure, tmp_di
     assert len(xdatcar.structures) == len(output.output.ionic_steps)
 
     assert len(output.objects["trajectory"]) == n_steps + 1
+
+
+def _with_velocities(structure, temperature: float, seed: int = 0):
+    """Structure with Maxwell-Boltzmann velocities (pymatgen convention, A/fs),
+    without center-of-mass motion."""
+    from ase.md.velocitydistribution import MaxwellBoltzmannDistribution, Stationary
+    from pymatgen.io.ase import AseAtomsAdaptor
+
+    atoms = structure.to_ase_atoms()
+    MaxwellBoltzmannDistribution(
+        atoms, temperature_K=temperature, rng=np.random.default_rng(seed)
+    )
+    Stationary(atoms)
+    return AseAtomsAdaptor.get_structure(atoms), atoms.get_temperature()
+
+
+def test_md_continues_from_input_velocities(lj_fcc_ne_pars, fcc_ne_structure):
+    """Velocities of the input structure (e.g. of a previous MD run) are kept."""
+    structure, temperature = _with_velocities(fcc_ne_structure * (3, 3, 3), 300)
+    result = LennardJonesMDMaker(
+        ensemble="nve", n_steps=1, calculator_kwargs=lj_fcc_ne_pars
+    ).run_ase(structure)
+    assert result.trajectory.frame_properties[0]["temperature"] == pytest.approx(
+        temperature
+    )
+
+
+def test_npt_nose_hoover_rotates_atoms_with_cell(lj_fcc_ne_pars):
+    """ASE NPT needs an upper-triangular cell: the structure must not change."""
+    from pymatgen.core import Lattice, Structure
+
+    hcp = Structure(
+        Lattice.hexagonal(3.16, 5.16),
+        ["Ne", "Ne"],
+        [[1 / 3, 2 / 3, 0.25], [2 / 3, 1 / 3, 0.75]],
+    ) * (2, 2, 2)
+    structure, temperature = _with_velocities(hcp, 30)
+    result = LennardJonesMDMaker(
+        ensemble="npt",
+        dynamics="nose-hoover",
+        temperature=30,
+        pressure=0.0,
+        n_steps=1,
+        calculator_kwargs=lj_fcc_ne_pars,
+    ).run_ase(structure)
+    first = result.trajectory.get_structure(0)
+    np.testing.assert_allclose(
+        np.sort(first.distance_matrix.ravel()),
+        np.sort(structure.distance_matrix.ravel()),
+        atol=1e-6,
+    )
+    assert result.trajectory.frame_properties[0]["temperature"] == pytest.approx(
+        temperature
+    )
