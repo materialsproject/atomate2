@@ -1,11 +1,14 @@
-"""Soft-mode following with VibroML using machine-learned force fields."""
+"""Soft-mode following and GA search with VibroML using machine-learned force fields."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from atomate2.common.flows.vibroml import BaseSoftModeFollowingMaker
+from atomate2.common.flows.vibroml import (
+    BaseGASoftModeMaker,
+    BaseSoftModeFollowingMaker,
+)
 from atomate2.forcefields.flows.phonons import PhononMaker
 from atomate2.forcefields.jobs import ForceFieldRelaxMaker
 
@@ -15,30 +18,8 @@ if TYPE_CHECKING:
     from atomate2.forcefields import MLFF
 
 
-@dataclass
-class SoftModeFollowingMaker(BaseSoftModeFollowingMaker):
-    """
-    Soft-mode following with a machine-learned force field.
-
-    See :obj:`.BaseSoftModeFollowingMaker` for the procedure and parameters. The
-    phonon maker relaxes each structure (``relax_initial_structure=True``) before
-    its phonons, so the input structure need not be relaxed.
-
-    Parameters
-    ----------
-    name: str
-        Name of the flows produced by this maker.
-    phonon_maker: PhononMaker
-        Force-field phonon maker of each structure.
-    relax_maker: ForceFieldRelaxMaker
-        Force-field relaxation of the distorted structures and the reference.
-    """
-
-    name: str = "force field soft mode following"
-    phonon_maker: PhononMaker = field(default_factory=PhononMaker)
-    relax_maker: ForceFieldRelaxMaker = field(
-        default_factory=lambda: ForceFieldRelaxMaker(force_field_name="CHGNet")
-    )
+class _FromForceFieldMixin:
+    """Constructor with one force field for phonons and relaxations."""
 
     @classmethod
     def from_force_field_name(
@@ -70,7 +51,7 @@ class SoftModeFollowingMaker(BaseSoftModeFollowingMaker):
 
         Returns
         -------
-        SoftModeFollowingMaker
+        The maker.
         """
         phonon_maker = PhononMaker.from_force_field_name(
             force_field_name,
@@ -87,3 +68,53 @@ class SoftModeFollowingMaker(BaseSoftModeFollowingMaker):
             steps=2000,
         )
         return cls(phonon_maker=phonon_maker, relax_maker=relax_maker, **kwargs)
+
+
+@dataclass
+class SoftModeFollowingMaker(_FromForceFieldMixin, BaseSoftModeFollowingMaker):
+    """
+    Soft-mode following with a machine-learned force field.
+
+    See :obj:`.BaseSoftModeFollowingMaker` for the procedure and parameters. The
+    phonon maker relaxes each structure (``relax_initial_structure=True``) before
+    its phonons, so the input structure need not be relaxed.
+
+    Parameters
+    ----------
+    name: str
+        Name of the flows produced by this maker.
+    phonon_maker: PhononMaker
+        Force-field phonon maker of each structure.
+    relax_maker: ForceFieldRelaxMaker
+        Force-field relaxation of the distorted structures and the reference.
+    """
+
+    name: str = "force field soft mode following"
+    phonon_maker: PhononMaker = field(default_factory=PhononMaker)
+    relax_maker: ForceFieldRelaxMaker = field(
+        default_factory=lambda: ForceFieldRelaxMaker(force_field_name="CHGNet")
+    )
+
+
+@dataclass
+class GASoftModeMaker(_FromForceFieldMixin, BaseGASoftModeMaker):
+    """
+    Genetic-algorithm search along soft modes with a machine-learned force field.
+
+    See :obj:`.BaseGASoftModeMaker` for the procedure and parameters.
+
+    Parameters
+    ----------
+    name: str
+        Name of the flows produced by this maker.
+    phonon_maker: PhononMaker
+        Force-field phonon maker of each structure.
+    relax_maker: ForceFieldRelaxMaker
+        Force-field relaxation of the GA individuals and the reference.
+    """
+
+    name: str = "force field GA soft mode search"
+    phonon_maker: PhononMaker = field(default_factory=PhononMaker)
+    relax_maker: ForceFieldRelaxMaker = field(
+        default_factory=lambda: ForceFieldRelaxMaker(force_field_name="CHGNet")
+    )

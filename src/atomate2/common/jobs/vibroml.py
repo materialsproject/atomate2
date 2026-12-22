@@ -158,7 +158,7 @@ def generate_soft_mode_structures(
 
 @job
 def run_soft_mode_relaxations(
-    candidates: list[dict], reference_structure: Structure, relax_maker: Maker
+    candidates: list[dict], reference_structure: Structure | None, relax_maker: Maker
 ) -> Response:
     """Relax the distorted structures and, as energy reference, the undistorted one.
 
@@ -166,8 +166,9 @@ def run_soft_mode_relaxations(
     ----------
     candidates: list[dict]
         Output of ``generate_soft_mode_structures``.
-    reference_structure: Structure
-        The undistorted structure, relaxed with the same settings.
+    reference_structure: Structure | None
+        The undistorted structure, relaxed with the same settings; None to skip
+        (reference_energy_per_atom is then None).
     relax_maker: Maker
         Maker of the relaxations; its output must have ``output.energy_per_atom``
         and ``output.structure`` (true for atomate2 VASP and ASE/force-field task
@@ -179,9 +180,11 @@ def run_soft_mode_relaxations(
         Replaced by the relaxations; output: reference_energy_per_atom,
         energies_per_atom and structures (one per candidate).
     """
-    reference = relax_maker.make(reference_structure)
-    reference.append_name(" soft-mode reference")
-    jobs = [reference]
+    jobs = []
+    if reference_structure is not None:
+        reference = relax_maker.make(reference_structure)
+        reference.append_name(" soft-mode reference")
+        jobs.append(reference)
     energies, structures = [], []
     for i, candidate in enumerate(candidates):
         relax = relax_maker.make(candidate["structure"])
@@ -190,7 +193,11 @@ def run_soft_mode_relaxations(
         energies.append(relax.output.output.energy_per_atom)
         structures.append(relax.output.output.structure)
     outputs = {
-        "reference_energy_per_atom": reference.output.output.energy_per_atom,
+        "reference_energy_per_atom": (
+            None
+            if reference_structure is None
+            else reference.output.output.energy_per_atom
+        ),
         "energies_per_atom": energies,
         "structures": structures,
     }

@@ -93,6 +93,11 @@ class PhononStabilityDoc(StructureMetadata):
     soft_modes: list[SoftMode] | None = Field(
         None, description="Softest mode of each high-symmetry point below threshold"
     )
+    soft_bands: list[SoftMode] | None = Field(
+        None,
+        description="All modes below threshold at the high-symmetry points, softest "
+        "first (pool of the GA's second-mode replacement)",
+    )
     vibroml_version: str | None = Field(None, description="VibroML version used")
 
     @classmethod
@@ -112,8 +117,9 @@ class PhononStabilityDoc(StructureMetadata):
             )
             for label, v in analysis["special_points"].items()
         }
-        soft_modes = [
-            SoftMode(
+
+        def soft_mode(m: dict[str, Any]) -> SoftMode:
+            return SoftMode(
                 label=m["label"],
                 q_point=m["q_point"],
                 band_index=m["band_index"],
@@ -122,8 +128,7 @@ class PhononStabilityDoc(StructureMetadata):
                 eigenvector_imag=np.imag(m["eigenvector"]).tolist(),
                 supercell=list(m["supercell"]),
             )
-            for m in analysis["soft_modes"]
-        ]
+
         min_special = min(min(v.frequencies) for v in special.values())
         return cls.from_structure(
             meta_structure=structure,
@@ -140,7 +145,8 @@ class PhononStabilityDoc(StructureMetadata):
             min_frequency=metrics["omega_min"],
             min_frequency_special_points=min_special,
             special_points=special,
-            soft_modes=soft_modes,
+            soft_modes=[soft_mode(m) for m in analysis["soft_modes"]],
+            soft_bands=[soft_mode(m) for m in analysis["soft_bands"]],
             vibroml_version=vibroml_version,
         )
 
@@ -152,9 +158,10 @@ class SoftModeCandidate(BaseModel):
     q_point: list[float] = Field(description="q-point of the soft mode (fractional)")
     band_index: int = Field(description="Band index of the soft mode")
     frequency: float = Field(description="Frequency of the soft mode (THz)")
-    amplitude: float = Field(
+    amplitude: float | None = Field(
+        None,
         description="Largest atomic displacement of the initial distortion (A); "
-        "negative for a displacement along -u"
+        "negative for a displacement along -u. None for GA candidates",
     )
     supercell: list[int] = Field(description="Diagonal supercell of the distortion")
     energy_per_atom: float | None = Field(
@@ -167,8 +174,32 @@ class SoftModeCandidate(BaseModel):
     )
     status: str = Field(
         description="'lower' (below the reference by more than the tolerance), "
-        "'not_lower', 'excluded' (energy drop larger than the allowed maximum, "
-        "likely decomposition) or 'failed' (no energy)"
+        "'not_lower', 'excluded' or 'failed' (no energy)"
+    )
+    exclusion_reason: str | None = Field(
+        None,
+        description="'steric_clash', 'incoherent' (unbound atoms or a "
+        "non-percolating bond network), 'energy_drop' (larger than the allowed "
+        "maximum, likely decomposition) or 'decomposed' (structure_class, if the "
+        "GA excludes decomposed structures)",
+    )
+    structure_class: str | None = Field(
+        None,
+        description="Geometry of the relaxed structure against the initial one "
+        "(VibroML's classify_structure): 'distortion' (same coordination), "
+        "'reconstruction' (other coordination) or 'decomposed' (more bond-graph "
+        "fragments, new short molecular bonds, or in slab mode a thickness change "
+        "above 2 A); a label unless the GA excludes decomposed structures",
+    )
+    structure_class_reasons: list[str] | None = Field(
+        None, description="Why the structure is classified as decomposed"
+    )
+    generation: int | None = Field(None, description="GA generation")
+    ga_parameters: dict[str, Any] | None = Field(
+        None,
+        description="GA individual: displacement_scale, mode2_ratio, "
+        "cell_transformation, supercell, phase_factor, replaced_mode (the mode "
+        "replacing the second mode, or None)",
     )
 
 

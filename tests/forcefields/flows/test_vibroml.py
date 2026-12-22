@@ -9,7 +9,7 @@ from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
 pytest.importorskip("vibroml.api")
 
 from atomate2.common.schemas.vibroml import SoftModeFollowingDoc
-from atomate2.forcefields.flows.vibroml import SoftModeFollowingMaker
+from atomate2.forcefields.flows.vibroml import GASoftModeMaker, SoftModeFollowingMaker
 
 # any ASE calculator can be given as a monty-style dict
 EMT = {"@module": "ase.calculators.emt", "@callable": "EMT"}
@@ -66,6 +66,10 @@ def test_unstable_structure_is_stabilised(clean_dir):
         ("X", -0.2),
     ]
     assert all(c.status == "lower" for c in first.candidates)
+    # every relaxed candidate is labelled against the initial structure
+    assert all(
+        c.structure_class in ("distortion", "reconstruction") for c in first.candidates
+    )
     # the lowest-energy candidate is followed
     energies = [c.energy_per_atom for c in first.candidates]
     assert first.selected_candidate == energies.index(min(energies))
@@ -74,3 +78,83 @@ def test_unstable_structure_is_stabilised(clean_dir):
     assert doc.is_dynamically_stable
     assert doc.final_stability.soft_modes == []
     assert doc.energy_change_per_atom < -0.4
+
+
+def _emt_ga_maker(**kwargs) -> GASoftModeMaker:
+    return GASoftModeMaker.from_force_field_name(
+        EMT, phonon_kwargs={"min_length": 8.0}, **kwargs
+    )
+
+
+def test_ga_search(clean_dir):
+    sc_cu = Structure(Lattice.cubic(2.40), ["Cu"], [[0, 0, 0]])
+    settings = {
+        "population_size": 12,
+        "num_offspring": 6,
+        # starting grid of 2 individuals, filled with random ones up to 12
+        "initial_displacement_scales": (1.0,),
+        "initial_cell_scales": (0.0,),
+        "initial_mode2_ratios": (0.0, 0.25),
+        "generations": 2,
+        "max_iterations": 1,
+        "seed": 7,
+    }
+    doc = _output(_emt_ga_maker(**settings).make(sc_cu))
+
+    first = doc.iterations[0]
+    generations = [c.generation for c in first.candidates]
+    # unphysical cell transformations are dropped before relaxation
+    assert 0 < generations.count(1) <= 12
+    assert 0 < generations.count(2) <= 6
+    assert all(c.ga_parameters is not None for c in first.candidates)
+    assert {c.label for c in first.candidates} == {"M"}  # softest feasible mode
+    # as in VibroML, the second mode is not replaced in the first iteration
+    assert not any(c.ga_parameters["replaced_mode"] for c in first.candidates)
+
+    lower = [c for c in first.candidates if c.status == "lower"]
+    assert lower
+    selected = first.candidates[first.selected_candidate]
+    assert selected.energy_per_atom == min(c.energy_per_atom for c in lower)
+    # the elite of generation 1 is carried into generation 2
+    assert any(
+        c.generation == 2 and c.ga_parameters == selected.ga_parameters
+        for c in first.candidates
+    ) or (selected.generation == 2)
+
+    # the same seed gives the same search
+    again = _output(_emt_ga_maker(**settings).make(sc_cu))
+    assert [c.ga_parameters for c in again.iterations[0].candidates] == [
+        c.ga_parameters for c in first.candidates
+    ]
+
+
+def test_decomposed_structures_labelled_or_excluded():
+    # a Cu slab split in two by a 3 A gap: two fragments, 3 A thicker
+    pristine = Structure(
+        Lattice.tetragonal(2.55, 30),
+        ["Cu"] * 4,
+        [[0, 0, 0.40], [0.5, 0.5, 0.46], [0, 0, 0.52], [0.5, 0.5, 0.58]],
+    )
+    split = pristine.copy()
+    for i in (2, 3):
+        split.translate_sites([i], [0, 0, 0.1])
+    candidate = {
+        "structure": split,
+        "label": "M",
+        "q_point": [0.5, 0.5, 0],
+        "band_index": 0,
+        "frequency": -1.0,
+        "supercell": [1, 1, 1],
+    }
+    relaxations = {"energies_per_atom": [-0.01], "structures": [split]}
+    maker = _emt_ga_maker(slab=True)
+
+    [kept] = maker._classify([candidate], relaxations, 0.0, pristine)  # noqa: SLF001
+    assert kept.status == "lower"  # by default a label only
+    assert kept.structure_class == "decomposed"
+    assert len(kept.structure_class_reasons) == 2  # fragments and thickness
+
+    [excluded] = maker._classify(  # noqa: SLF001
+        [candidate], relaxations, 0.0, pristine, exclude_decomposed=True
+    )
+    assert (excluded.status, excluded.exclusion_reason) == ("excluded", "decomposed")
