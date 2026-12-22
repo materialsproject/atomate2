@@ -374,7 +374,7 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
                 reference,
             )
         next_iteration = self._iteration(
-            best_structure,
+            _primitive_standard(best_structure, self.slab),
             record["iteration"] + 1,
             [*history, record],
             initial_structure,
@@ -816,6 +816,32 @@ class BaseMDStabilityMaker(Maker, ABC):
             or a per-step schedule), pressure (kbar), ase_md_kwargs, traj_interval
             and store_trajectory, as in :obj:`.AseMDMaker`.
         """
+
+
+def _primitive_standard(structure: Structure, slab: bool) -> Structure:
+    """Reduce a followed structure to its standard primitive cell, as VibroML.
+
+    VibroML does this before the phonons of the next iteration. For a slab, the
+    structure is kept as it is if the standard cell would not keep the vacuum axis
+    as the third lattice vector (same length, perpendicular to the first two).
+    """
+    from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
+
+    primitive = SpacegroupAnalyzer(structure).get_primitive_standard_structure()
+    if slab:
+        lattice = primitive.lattice
+        keeps_vacuum_axis = (
+            abs(lattice.c - structure.lattice.c) < 1e-3
+            and abs(lattice.alpha - 90) < 1e-3
+            and abs(lattice.beta - 90) < 1e-3
+        )
+        if not keeps_vacuum_axis:
+            logger.warning(
+                "The standard primitive cell of the followed slab does not keep "
+                "the vacuum axis; continuing with the unreduced structure."
+            )
+            return structure
+    return primitive
 
 
 def _slab_supercell_matrix(structure: Structure, min_length: float) -> list:

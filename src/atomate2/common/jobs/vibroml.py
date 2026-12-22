@@ -20,13 +20,18 @@ if TYPE_CHECKING:
     from atomate2.common.schemas.phonons import PhononBSDOSDoc
 
 
-def get_phonopy_from_phonon_doc(phonon_doc: PhononBSDOSDoc) -> Phonopy:
+def get_phonopy_from_phonon_doc(
+    phonon_doc: PhononBSDOSDoc, unit_cell_as_primitive: bool = False
+) -> Phonopy:
     """Rebuild a phonopy object with force constants from a phonon document.
 
     Parameters
     ----------
     phonon_doc: PhononBSDOSDoc
         Output of a phonon workflow run with ``store_force_constants=True``.
+    unit_cell_as_primitive: bool
+        Use the document's unit cell as phonopy's primitive cell instead of the
+        document's primitive cell.
 
     Returns
     -------
@@ -41,7 +46,9 @@ def get_phonopy_from_phonon_doc(phonon_doc: PhononBSDOSDoc) -> Phonopy:
     phonon = Phonopy(
         get_phonopy_structure(phonon_doc.structure),
         supercell_matrix=phonon_doc.supercell_matrix,
-        primitive_matrix=phonon_doc.primitive_matrix,
+        primitive_matrix=(
+            np.eye(3) if unit_cell_as_primitive else phonon_doc.primitive_matrix
+        ),
     )
     phonon.force_constants = np.array(
         getattr(
@@ -61,9 +68,12 @@ def analyze_phonon_stability(
     """Analyse the dynamical stability of a phonon calculation with VibroML.
 
     Evaluates VibroML's stability metrics (soft fraction, I_curv, Omega_inst) on a
-    uniform q-mesh and the frequencies at the high-symmetry points of the primitive
-    cell, and returns the softest mode of each high-symmetry point below
-    ``threshold`` with its eigenvector, for use in soft-mode following.
+    uniform q-mesh and the frequencies at the high-symmetry points, and returns the
+    softest mode of each high-symmetry point below ``threshold`` with its
+    eigenvector, for use in soft-mode following. As VibroML does with its input
+    structure, the analysis is on the unit cell of the phonon calculation
+    (``phonon_doc.structure``), not on phonopy's primitive cell: q-mesh, special
+    points and eigenvectors refer to that cell.
 
     Parameters
     ----------
@@ -86,7 +96,7 @@ def analyze_phonon_stability(
 
     from vibroml.api import analyze_stability, phonons_from_phonopy
 
-    phonon = get_phonopy_from_phonon_doc(phonon_doc)
+    phonon = get_phonopy_from_phonon_doc(phonon_doc, unit_cell_as_primitive=True)
     analysis = analyze_stability(
         phonons_from_phonopy(phonon), threshold_thz=threshold, q_mesh=q_mesh, slab=slab
     )

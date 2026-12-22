@@ -124,3 +124,24 @@ def test_missing_force_constants():
     )
     with pytest.raises(ValueError, match="store_force_constants"):
         get_phonopy_from_phonon_doc(doc)
+
+
+def test_analysis_on_the_unit_cell_of_the_calculation(clean_dir):
+    # a conventional cell is analysed as given (as VibroML does with its input),
+    # even when the phonon document's primitive cell is smaller
+    structure = Structure(
+        Lattice.cubic(3.61),
+        ["Cu"] * 4,
+        [[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]],
+    )
+    doc = _emt_phonon_doc(structure, [2, 2, 2])
+    doc.primitive_matrix = [[0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]]
+    response = run_locally(
+        analyze_phonon_stability(doc, q_mesh=(4, 4, 4)),
+        create_folders=True,
+        ensure_success=True,
+    )
+    result = next(iter(response.values()))[1].output
+    assert len(result.structure) == 4
+    assert result.q_mesh == [4, 4, 4]
+    assert result.is_dynamically_stable
