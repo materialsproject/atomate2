@@ -77,7 +77,12 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
         Relaxed distortions more than this below the reference (eV/atom) are
         excluded as likely decomposition.
     slab: bool
-        Treat structures as 2D slabs with vacuum along the third cell vector.
+        Treat structures as 2D slabs with vacuum along the third cell vector
+        (perpendicular to the first two): 2D q-mesh and band path, phonon and
+        distortion supercells repeated in-plane only (the phonon supercell is
+        diagonal, each in-plane vector repeated to at least the phonon maker's
+        ``min_length``). The relax makers must keep the vacuum axis fixed
+        themselves (see the force-field ``from_force_field_name(slab=True)``).
     """
 
     name: str = "soft mode following"
@@ -117,7 +122,12 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
         initial_energy: float | None,
         current_energy: float | None,
     ) -> Flow:
-        phonons = self.phonon_maker.make(structure)
+        supercell_matrix = (
+            _slab_supercell_matrix(structure, self.phonon_maker.min_length or 20.0)
+            if self.slab
+            else None
+        )
+        phonons = self.phonon_maker.make(structure, supercell_matrix=supercell_matrix)
         stability = analyze_phonon_stability(
             phonons.output, threshold=self.threshold, slab=self.slab
         )
@@ -775,6 +785,12 @@ class BaseMDStabilityMaker(Maker, ABC):
             or a per-step schedule), pressure (kbar), ase_md_kwargs, traj_interval
             and store_trajectory, as in :obj:`.AseMDMaker`.
         """
+
+
+def _slab_supercell_matrix(structure: Structure, min_length: float) -> list:
+    """Diagonal in-plane supercell matrix of a slab (no repetition along c)."""
+    n_a, n_b = (max(1, int(np.ceil(min_length / x))) for x in structure.lattice.abc[:2])
+    return [[n_a, 0, 0], [0, n_b, 0], [0, 0, 1]]
 
 
 def _md_supercell(
