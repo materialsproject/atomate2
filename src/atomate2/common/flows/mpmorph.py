@@ -97,7 +97,7 @@ class EquilibriumVolumeMaker(Maker):
                     abs(self.initial_strain),
                 )
             elif (
-                not isinstance(self.initial_strain, tuple | list | np.array)
+                not isinstance(self.initial_strain, tuple | list | np.ndarray)
                 or len(self.initial_strain) != 2
             ):
                 raise ValueError(
