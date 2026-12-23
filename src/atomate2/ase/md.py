@@ -350,8 +350,6 @@ class AseMDMaker(AseMaker, ABC):
             has_h_isotope = any(element.Z == 1 for element in mol_or_struct.composition)
             self.time_step = 0.5 if has_h_isotope else 2.0
 
-        initial_velocities = mol_or_struct.site_properties.get("velocities")
-
         if isinstance(self.dynamics, str):
             # Use known dynamics if `self.dynamics` is a str
             self.dynamics = self.dynamics.lower()
@@ -376,21 +374,27 @@ class AseMDMaker(AseMaker, ABC):
 
         atoms = mol_or_struct.to_ase_atoms()
 
-        rotation = np.eye(3)
+        # Velocities of the input (e.g. the output of a previous MD run): pymatgen
+        # stores them as "velocities" in A/fs (recent versions) or as "momenta"
+        # (older versions), and to_ase_atoms restores the ones its version writes
+        velocities = mol_or_struct.site_properties.get("velocities")
+        if velocities is not None and not atoms.has("momenta"):
+            atoms.set_velocities(np.asarray(velocities) / units.fs)
+        has_velocities = atoms.has("momenta")
+
         if dynamics is NPT:
             # Note that until dynamics is instantiated,
             # `isinstance(dynamics,NPT)` is False
 
             # ASE NPT implementation requires upper triangular cell; the atoms
-            # (and below their velocities) are rotated with the cell
+            # (and their velocities) are rotated with the cell
             cell, rotation = atoms.cell.standard_form(form="upper")
             atoms.set_cell(cell, scale_atoms=True)
+            if has_velocities:
+                atoms.set_velocities(atoms.get_velocities() @ rotation.T)
 
         rng = np.random.default_rng(seed=self.mb_velocity_seed)
-        if initial_velocities:
-            # pymatgen stores velocities in A/fs, ASE in its own units
-            atoms.set_velocities(np.asarray(initial_velocities) / units.fs @ rotation.T)
-        elif not np.isnan(self.t_schedule).any():
+        if not has_velocities and not np.isnan(self.t_schedule).any():
             MaxwellBoltzmannDistribution(
                 atoms=atoms, temperature_K=self.t_schedule[0], rng=rng
             )
