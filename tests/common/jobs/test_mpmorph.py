@@ -3,11 +3,12 @@
 from shutil import which
 
 import pytest
-from jobflow import run_locally
+from jobflow import Maker, job, run_locally
 from pandas import DataFrame
 from pymatgen.core import Composition
 
 import atomate2.common.jobs.mpmorph
+from atomate2.common.flows.mpmorph import EquilibriumVolumeMaker
 from atomate2.common.jobs.mpmorph import (
     _get_average_volumes_file,
     _get_chem_env_key_from_composition,
@@ -15,6 +16,38 @@ from atomate2.common.jobs.mpmorph import (
     get_average_volume_from_mp,
     get_random_packed_structure,
 )
+
+
+class _DummyMDMaker(Maker):
+    name: str = "md"
+
+    @job
+    def make(self, structure, prev_dir=None):
+        return None
+
+
+@pytest.mark.parametrize("initial_strain", [(-0.1, 0.2), [-0.1, 0.2]])
+def test_equilibrium_volume_explicit_initial_strain(si_structure, initial_strain):
+    maker = EquilibriumVolumeMaker(
+        md_maker=_DummyMDMaker(), initial_strain=initial_strain
+    )
+
+    response = EquilibriumVolumeMaker.make.original(maker, si_structure)
+
+    # the last job of the flow is the recursive EOS fit
+    md_volumes = [md.function_args[0].volume for md in response.replace.jobs[:-1]]
+    assert md_volumes == pytest.approx(
+        [si_structure.volume * (1 + strain) ** 3 for strain in (-0.1, 0.05, 0.2)]
+    )
+
+
+def test_equilibrium_volume_wrong_length_initial_strain(si_structure):
+    maker = EquilibriumVolumeMaker(
+        md_maker=_DummyMDMaker(), initial_strain=(-0.1, 0.0, 0.1)
+    )
+
+    with pytest.raises(ValueError, match="initial_strain"):
+        EquilibriumVolumeMaker.make.original(maker, si_structure)
 
 
 @pytest.fixture(scope="module")
