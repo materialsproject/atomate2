@@ -347,7 +347,12 @@ doc = flow.output.resolve(store)
 print(doc.stop_reason, doc.is_dynamically_stable, doc.energy_change_per_atom)
 for iteration in doc.iterations:
     for candidate in iteration.candidates:
-        print(iteration.iteration, candidate.label, candidate.energy_change, candidate.structure_class)
+        print(
+            iteration.iteration,
+            candidate.label,
+            candidate.energy_change,
+            candidate.structure_class,
+        )
 ```
 
 ### MD stability

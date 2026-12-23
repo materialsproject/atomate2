@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from atomate2.common.flows.vibroml import (
     BaseGASoftModeMaker,
@@ -32,6 +32,10 @@ def _with_slab_mask(relax_kwargs: dict) -> dict:
 
 class _FromForceFieldMixin:
     """Constructor with one force field for phonons and relaxations."""
+
+    if TYPE_CHECKING:
+        # the makers using this mixin are dataclasses that accept these fields
+        def __init__(self, **kwargs: Any) -> None: ...
 
     @classmethod
     def from_force_field_name(

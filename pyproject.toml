@@ -125,6 +125,7 @@ strict-forcefields-generic = [
 #     "mattersim>=1.2.3", # need to be activated again
     "wandb==0.31.3", # required for mattersim
     "upet==0.2.5",
+    "vibroml==0.2.1",
 ]
 strict-forcefields-torch-limited = [
     "matgl==4.0.3",

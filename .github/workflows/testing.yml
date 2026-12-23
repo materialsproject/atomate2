@@ -171,6 +171,8 @@ jobs:
           # pheasy is the pheasy dependency group, not an extra
           uv pip install .[strict,abinit,approxneb,aims,pheasy,hiphive,phono3py,sqs] --group tests --group pheasy
           uv pip install torch-runstats torch_dftd
+          # VibroML workflow tests in tests/common and tests/vasp (needs torch)
+          uv pip install vibroml==0.2.1
           uv pip install --no-deps nequip==0.5.6
           
       # without pheasy the pheasy and thermal expansion tests would fail
