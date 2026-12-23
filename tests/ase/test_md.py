@@ -219,3 +219,79 @@ def test_ase_npt_maker(calculator_name, lj_fcc_ne_pars, fcc_ne_structure, tmp_di
     assert len(xdatcar.structures) == len(output.output.ionic_steps)
 
     assert len(output.objects["trajectory"]) == n_steps + 1
+
+
+def _with_velocities(structure, temperature: float, seed: int = 0):
+    """Structure with Maxwell-Boltzmann velocities (pymatgen convention, A/fs),
+    without center-of-mass motion."""
+    from ase.md.velocitydistribution import MaxwellBoltzmannDistribution, Stationary
+    from pymatgen.io.ase import AseAtomsAdaptor
+
+    atoms = structure.to_ase_atoms()
+    MaxwellBoltzmannDistribution(
+        atoms, temperature_K=temperature, rng=np.random.default_rng(seed)
+    )
+    Stationary(atoms)
+    return AseAtomsAdaptor.get_structure(atoms), atoms.get_temperature()
+
+
+@pytest.mark.parametrize("ensemble", ["nve", "nvt"])
+@pytest.mark.parametrize("site_property", ["velocities", "momenta"])
+def test_md_continues_from_input_velocities(
+    lj_fcc_ne_pars, fcc_ne_structure, ensemble, site_property
+):
+    """Velocities of the input structure (e.g. of a previous MD run) are kept.
+
+    pymatgen stores them as "velocities" (A/fs) in recent versions and as
+    "momenta" in older ones; both must be continued, and not replaced by new
+    Maxwell-Boltzmann velocities at the target temperature.
+    """
+    from ase.md.velocitydistribution import MaxwellBoltzmannDistribution, Stationary
+    from ase.units import fs
+
+    structure = fcc_ne_structure * (3, 3, 3)
+    atoms = structure.to_ase_atoms()
+    MaxwellBoltzmannDistribution(atoms, temperature_K=30, rng=np.random.default_rng(0))
+    Stationary(atoms)
+    motion = (
+        atoms.get_momenta()
+        if site_property == "momenta"
+        else atoms.get_velocities() * fs
+    )
+    structure.add_site_property(site_property, motion.tolist())
+
+    result = LennardJonesMDMaker(
+        ensemble=ensemble, temperature=300, n_steps=1, calculator_kwargs=lj_fcc_ne_pars
+    ).run_ase(structure)
+    assert result.trajectory.frame_properties[0]["temperature"] == pytest.approx(
+        atoms.get_temperature()
+    )
+
+
+def test_npt_nose_hoover_rotates_atoms_with_cell(lj_fcc_ne_pars):
+    """ASE NPT needs an upper-triangular cell: the structure must not change."""
+    from pymatgen.core import Lattice, Structure
+
+    hcp = Structure(
+        Lattice.hexagonal(3.16, 5.16),
+        ["Ne", "Ne"],
+        [[1 / 3, 2 / 3, 0.25], [2 / 3, 1 / 3, 0.75]],
+    ) * (2, 2, 2)
+    structure, temperature = _with_velocities(hcp, 30)
+    result = LennardJonesMDMaker(
+        ensemble="npt",
+        dynamics="nose-hoover",
+        temperature=30,
+        pressure=0.0,
+        n_steps=1,
+        calculator_kwargs=lj_fcc_ne_pars,
+    ).run_ase(structure)
+    first = result.trajectory.get_structure(0)
+    np.testing.assert_allclose(
+        np.sort(first.distance_matrix.ravel()),
+        np.sort(structure.distance_matrix.ravel()),
+        atol=1e-6,
+    )
+    assert result.trajectory.frame_properties[0]["temperature"] == pytest.approx(
+        temperature
+    )
