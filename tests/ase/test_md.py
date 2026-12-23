@@ -235,14 +235,36 @@ def _with_velocities(structure, temperature: float, seed: int = 0):
     return AseAtomsAdaptor.get_structure(atoms), atoms.get_temperature()
 
 
-def test_md_continues_from_input_velocities(lj_fcc_ne_pars, fcc_ne_structure):
-    """Velocities of the input structure (e.g. of a previous MD run) are kept."""
-    structure, temperature = _with_velocities(fcc_ne_structure * (3, 3, 3), 300)
+@pytest.mark.parametrize("ensemble", ["nve", "nvt"])
+@pytest.mark.parametrize("site_property", ["velocities", "momenta"])
+def test_md_continues_from_input_velocities(
+    lj_fcc_ne_pars, fcc_ne_structure, ensemble, site_property
+):
+    """Velocities of the input structure (e.g. of a previous MD run) are kept.
+
+    pymatgen stores them as "velocities" (A/fs) in recent versions and as
+    "momenta" in older ones; both must be continued, and not replaced by new
+    Maxwell-Boltzmann velocities at the target temperature.
+    """
+    from ase.md.velocitydistribution import MaxwellBoltzmannDistribution, Stationary
+    from ase.units import fs
+
+    structure = fcc_ne_structure * (3, 3, 3)
+    atoms = structure.to_ase_atoms()
+    MaxwellBoltzmannDistribution(atoms, temperature_K=30, rng=np.random.default_rng(0))
+    Stationary(atoms)
+    motion = (
+        atoms.get_momenta()
+        if site_property == "momenta"
+        else atoms.get_velocities() * fs
+    )
+    structure.add_site_property(site_property, motion.tolist())
+
     result = LennardJonesMDMaker(
-        ensemble="nve", n_steps=1, calculator_kwargs=lj_fcc_ne_pars
+        ensemble=ensemble, temperature=300, n_steps=1, calculator_kwargs=lj_fcc_ne_pars
     ).run_ase(structure)
     assert result.trajectory.frame_properties[0]["temperature"] == pytest.approx(
-        temperature
+        atoms.get_temperature()
     )
 
 
