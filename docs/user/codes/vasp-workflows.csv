@@ -19,4 +19,6 @@ Name,Type,Maker
 `Optics`_,flow,:obj:`~atomate2.vasp.flows.core.OpticsMaker`
 `HSE06 Optics`_,flow,:obj:`~atomate2.vasp.flows.core.HSEOpticsMaker`
 `Phonons`_,flow,:obj:`~atomate2.vasp.flows.phonons.PhononMaker`
+`VibroML: dynamical stability and soft-mode following`_,flow,:obj:`~atomate2.vasp.flows.vibroml.SoftModeFollowingMaker`
+`VibroML: dynamical stability and soft-mode following`_,flow,:obj:`~atomate2.vasp.flows.vibroml.GASoftModeMaker`
 `Lobster`_,flow,:obj:`~atomate2.vasp.flows.lobster.VaspLobsterMaker`

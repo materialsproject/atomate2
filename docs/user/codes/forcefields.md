@@ -230,3 +230,199 @@ This makes each force call 30 to 100 times slower for orders 1 and 3.
 
 Before using a new forcefield for phonons, compute the forces in the undisplaced supercell of a relaxed symmetric structure.
 If they are not close to zero, use the symmetrization of the model if it has one, or a model that is equivariant.
+
+(vibroml-forcefields)=
+
+## VibroML workflows with forcefields
+
+[VibroML](https://github.com/rogeriog/VibroML) workflows analyse the dynamical stability of a structure, remove its imaginary modes by soft-mode following or a genetic-algorithm (GA) search, and test the stability with molecular dynamics.
+The phonons are computed by the atomate2 force-field `PhononMaker` (phonopy), and VibroML analyses the stored force constants.
+Install the optional extra together with the forcefield of your choice:
+
+```bash
+pip install 'atomate2[vibroml]'
+```
+
+The procedure, the parameters and the outputs of the soft-mode following and GA workflows are described in the section "VibroML: dynamical stability and soft-mode following" of the [VASP documentation](vasp.md); the maker classes are the same, with the same parameters.
+Here only the force-field constructor and the force-field-specific features are described.
+
+### Soft-mode following
+
+`SoftModeFollowingMaker.from_force_field_name` creates the maker with the same forcefield for the phonons and for the relaxations of the distorted structures.
+
+```python
+from atomate2.forcefields.flows.vibroml import SoftModeFollowingMaker
+from pymatgen.core.structure import Structure
+
+structure = Structure(
+    lattice=[[0, 2.13, 2.13], [2.13, 0, 2.13], [2.13, 2.13, 0]],
+    species=["Mg", "O"],
+    coords=[[0, 0, 0], [0.5, 0.5, 0.5]],
+)
+
+maker = SoftModeFollowingMaker.from_force_field_name(
+    "MACE_MP_0",
+    calculator_kwargs={"model": "medium-omat-0"},
+    max_iterations=3,
+)
+flow = maker.make(structure)
+```
+
+The arguments of `from_force_field_name` are
+
+- `force_field_name` and `calculator_kwargs`: as for any forcefield job,
+- `relax_kwargs`: keyword arguments of the ASE relaxer of the distorted structures (default `{"fmax": 1e-3}`),
+- `phonon_kwargs`: additional arguments of the force-field `PhononMaker`, for example `{"min_length": 15.0}`,
+- `slab`: 2D slab (see below),
+- any other keyword argument of the maker (`threshold`, `amplitudes`, `max_soft_modes`, `max_iterations`, `max_atoms`, `energy_tolerance`, `max_energy_drop`).
+
+The phonon maker relaxes each structure before computing its phonons, so the input structure does not need to be relaxed.
+The distorted structures are relaxed with BFGS, with up to 2000 steps, because the energy surface along a soft mode is flat and FIRE often stops before reaching the minimum.
+
+To start from an existing force-field phonon calculation (which stores the force constants by default), use `make_from_phonon_doc`:
+
+```python
+from atomate2.forcefields.flows.phonons import PhononMaker
+from jobflow import Flow
+
+phonon_flow = PhononMaker.from_force_field_name(
+    "MACE_MP_0", calculator_kwargs={"model": "medium-omat-0"}
+).make(structure)
+flow = Flow([phonon_flow, maker.make_from_phonon_doc(phonon_flow.output)])
+```
+
+The same forcefield and settings must be used for the phonon calculation and the maker, because the energies of the distorted structures are compared with the relaxed reference.
+
+### GA search
+
+`GASoftModeMaker` has the same constructor and reproduces the GA of the VibroML command line (`--method ga`, population 100, 50 offspring, 3 generations, mutation rate 0.2).
+
+```python
+from atomate2.forcefields.flows.vibroml import GASoftModeMaker
+
+ga_flow = GASoftModeMaker.from_force_field_name(
+    "MACE_MP_0",
+    calculator_kwargs={"model": "medium-omat-0"},
+    seed=42,
+    exclude_decomposed=True,
+).make(structure)
+```
+
+Relaxed structures are labelled `distortion`, `reconstruction` or `decomposed` against the initial structure in `structure_class`.
+With `exclude_decomposed=True` the GA does not select decomposed structures; by default they are only labelled.
+
+### 2D materials
+
+For a 2D slab, with vacuum along the third lattice vector (perpendicular to the first two), use `slab=True`.
+
+```python
+slab_maker = SoftModeFollowingMaker.from_force_field_name(
+    "MACE_MP_0", calculator_kwargs={"model": "medium-omat-0"}, slab=True
+)
+flow = slab_maker.make(slab_structure)
+```
+
+With `slab=True`, the stability analysis uses a 2D q-mesh and band path, and the phonon and distortion supercells are repeated in the plane only.
+All cell relaxations (of the initial structure in the phonon maker and of the distorted structures) use the strain mask `[1, 1, 0, 0, 0, 1]` of the cell filter, which keeps the vacuum axis fixed.
+
+### Reading the results
+
+The output of the soft-mode following and GA flows is a `SoftModeFollowingDoc`.
+
+- `stop_reason` is `stable`, `no_lower_energy_distortion`, `no_candidates` or `max_iterations`.
+- `is_dynamically_stable` and `final_stability` give the stability of the final structure.
+- `energy_change_per_atom` is the energy of the final structure relative to the relaxed input structure, in eV/atom.
+- `iterations[i].candidates` lists the relaxed distortions of iteration `i`, each with `energy_change`, `status` and `structure_class`; `iterations[i].selected_candidate` is the index of the candidate followed.
+
+If a flow is run locally, the final document is obtained by resolving the output of the flow against the store; the `JobStore` needs a `"data"` additional store:
+
+```python
+from jobflow import JobStore, run_locally
+from maggma.stores import MemoryStore
+
+store = JobStore(MemoryStore(), additional_stores={"data": MemoryStore()})
+run_locally(flow, store=store, create_folders=True, ensure_success=True)
+doc = flow.output.resolve(store)
+
+print(doc.stop_reason, doc.is_dynamically_stable, doc.energy_change_per_atom)
+for iteration in doc.iterations:
+    for candidate in iteration.candidates:
+        print(
+            iteration.iteration,
+            candidate.label,
+            candidate.energy_change,
+            candidate.structure_class,
+        )
+```
+
+### MD stability
+
+`MDStabilityMaker` runs the MD protocol of the VibroML command line (`--method md_stability`) with a forcefield and gives a stability verdict.
+The structure is repeated into a supercell with Maxwell-Boltzmann velocities at 10 K, and three stages with a time step of 1 fs follow:
+
+1. NVT heating with a Berendsen thermostat from 1 K to `temperature` over 70 % of the stage,
+2. NPT equilibration,
+3. NPT production.
+
+The NPT stages use the ASE NPT dynamics (Nosé-Hoover thermostat with 50 fs, Parrinello-Rahman barostat with `pfactor` 75 fs<sup>2</sup>).
+`equilibration_fraction` of the total `time` is used for equilibration, split equally between the NVT and NPT stages.
+
+```python
+from atomate2.forcefields.flows.vibroml import MDStabilityMaker
+
+md_flow = MDStabilityMaker(
+    force_field_name="MACE_MP_0",
+    calculator_kwargs={"model": "medium-omat-0"},
+    supercell_matrix=(3, 3, 3),
+    temperature=300.0,
+    pressure=0.0,
+    time=10.0,
+    equilibration_fraction=0.2,
+    seed=1,
+).make(structure)
+```
+
+The parameters and defaults are
+
+- `supercell_matrix`: diagonal of the supercell matrix (default `(2, 2, 2)`),
+- `temperature` in K (300) and `pressure` in GPa (0),
+- `time`: total simulated time in ps (10),
+- `equilibration_fraction` (0.2),
+- `slab`: 2D slab, with no barostat along the third lattice vector (`False`),
+- `rmsd_threshold` (1.0 Å), `volume_threshold` (6.0 %) and `rdf_threshold` (0.5) of the criteria below,
+- `seed`: seed of the initial velocities.
+
+The structure should be relaxed with the same forcefield.
+The output is an `MDStabilityDoc`.
+`verdict` is `STABLE` or `UNSTABLE` and `confidence` is `HIGH`, `MODERATE` or `LOW`, from four criteria stored in `criteria`:
+
+- `rmsd_stable`: the mean RMSD from the initial supercell is below `rmsd_threshold` and does not increase,
+- `volume_stable`: the largest volume fluctuation is below `volume_threshold`,
+- `rdf_stable`: the radial distribution function of the averaged structure correlates with that of the initial structure above `rdf_threshold`,
+- `symmetry_stable`: the averaged structure keeps the space group of the initial structure at some tolerance between 0.01 and 1 Å.
+
+`reasoning` has one line per criterion, and the metrics behind them are stored as `rmsd_mean`, `volume_max_change`, `rdf_correlation`, `symmetry_sweep` and the energy statistics `energy_mean`, `energy_std` and `energy_drift`.
+The averaged structure of the production run is `averaged_structure`, which is stored in the `"data"` store of the `JobStore`.
+
+The verdict of a small cell or a short run can be borderline, in particular for the RDF and symmetry criteria.
+For production use, supercells of a few hundred atoms and a time of at least 10 ps are recommended.
+
+For a 2D slab, `MDStabilityMaker(slab=True, supercell_matrix=(3, 3, 1), ...)` applies no barostat along the vacuum axis.
+
+### Custom calculators
+
+`force_field_name` also accepts a dictionary that gives the location of any ASE calculator, as in [Using custom calculators](#custom-calculators).
+The tests of these workflows use ASE's EMT in this way:
+
+```python
+EMT = {"@module": "ase.calculators.emt", "@callable": "EMT"}
+
+maker = SoftModeFollowingMaker.from_force_field_name(
+    EMT, phonon_kwargs={"min_length": 8.0}
+)
+```
+
+### Citation
+
+If you use these workflows, please cite VibroML:
+R. A. Gouvêa and G.-M. Rignanese, *VibroML: an automated toolkit for high-throughput vibrational analysis and dynamic instability remediation of crystalline materials using machine-learned potentials*, [arXiv:2604.27685](https://arxiv.org/abs/2604.27685) (2026).

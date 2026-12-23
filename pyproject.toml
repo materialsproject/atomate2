@@ -57,6 +57,8 @@ pheasy = ["atomate2[phonons]", "numpy<=2.2"]
 # phono3py computes the mode Grueneisen tensors in the thermal expansion workflow
 phono3py = ["atomate2[phonons]", "phono3py>=4.7"]
 hiphive = ["hiphive==1.5", "trainstation>=1.0", "atomate2[phonons]"]
+# dynamical-stability analysis, soft-mode following, GA search and MD stability
+vibroml = ["vibroml>=0.2.1", "atomate2[phonons,ase]"]
 lobster = ["ijson>=3.2.2", "lobsterpy>=0.6.0"]
 defects = [
     "dscribe>=1.2.0",
@@ -123,6 +125,7 @@ strict-forcefields-generic = [
 #     "mattersim>=1.2.3", # need to be activated again
     "wandb==0.31.3", # required for mattersim
     "upet==0.2.5",
+    "vibroml==0.2.1",
 ]
 strict-forcefields-torch-limited = [
     "matgl==4.0.3",
