@@ -11,7 +11,8 @@ from atomate2.espresso.flows.pheasy import PhononMaker
 def test_pheasy_phonon_maker(mock_espresso, clean_dir):
     mock_espresso(
         {
-            "espresso relax": "pheasy_flow/relax",
+            "espresso relax 1": "pheasy_flow/relax_1",
+            "espresso relax 2": "pheasy_flow/relax_2",
             "espresso static": "pheasy_flow/static",
             "espresso dielectric": "pheasy_flow/dielectric",
             "espresso static 1/3": "pheasy_flow/displacement_1",
@@ -26,7 +27,8 @@ def test_pheasy_phonon_maker(mock_espresso, clean_dir):
     )
     maker = PhononMaker(min_length=5)
     for job_maker in (
-        maker.bulk_relax_maker,
+        maker.bulk_relax_maker.relax_maker1,
+        maker.bulk_relax_maker.relax_maker2,
         maker.static_energy_maker,
         maker.born_maker,
         maker.phonon_displacement_maker,

@@ -16,6 +16,7 @@ from atomate2.espresso.jobs import (
     EspressoStaticMaker,
     rotate_to_standard_orientation,
 )
+from atomate2.vasp.flows.core import DoubleRelaxMaker
 
 if TYPE_CHECKING:
     from pymatgen.core import Structure
@@ -28,7 +29,7 @@ class PhononMaker(BasePhononMaker):
 
     The flow first rotates the structure to the spglib standard orientation, so
     that pw.x finds all symmetry operations. pw.x then relaxes the structure
-    (vc-relax) and computes the forces of the displaced supercells, and pheasy
+    twice (vc-relax) and computes the forces of the displaced supercells, and pheasy
     fits the force constants. ph.x computes the dielectric tensor and the Born
     effective charges for the non-analytical term correction. The dielectric job
     needs a nonmagnetic insulator and does not check for one, so set
@@ -39,7 +40,7 @@ class PhononMaker(BasePhononMaker):
     ----------
     symprec : float
         The symmetry precision of the phonon calculation.
-    bulk_relax_maker : .BaseEspressoMaker or None
+    bulk_relax_maker : .BaseEspressoMaker or .DoubleRelaxMaker or None
         A maker to relax the bulk structure. Set to ``None`` to skip the
         relaxation.
     static_energy_maker : .BaseEspressoMaker or None
@@ -55,8 +56,8 @@ class PhononMaker(BasePhononMaker):
     """
 
     symprec: float = SETTINGS.PHONON_SYMPREC
-    bulk_relax_maker: BaseEspressoMaker | None = field(
-        default_factory=EspressoRelaxMaker
+    bulk_relax_maker: BaseEspressoMaker | DoubleRelaxMaker | None = field(
+        default_factory=lambda: DoubleRelaxMaker.from_relax_maker(EspressoRelaxMaker())
     )
     static_energy_maker: BaseEspressoMaker | None = field(
         default_factory=EspressoStaticMaker
