@@ -55,6 +55,7 @@ VASP_OUTPUT_FILES: list[str] = [
     "vasprun.xml",
     "CHG",
     "CHGCAR",
+    "TAUCAR",
     "CONTCAR",
     "INCAR",
     "KPOINTS",
