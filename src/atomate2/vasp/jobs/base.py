@@ -111,6 +111,7 @@ _OUTPUT_FILES = [
     "PROCAR",
     "PROOUT",
     "REPORT",
+    "TAUCAR",
     "TMPCAR",
     "vasprun.xml",
     "vaspout.h5",

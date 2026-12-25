@@ -327,6 +327,7 @@ def _clear_vasp_inputs() -> None:
         "POSCAR",
         "POTCAR",
         "CHGCAR",
+        "TAUCAR",
         "OUTCAR",
         "vasprun.xml",
         "CONTCAR",
@@ -616,6 +617,7 @@ class VaspOutputTestData(TestData):
     vasprun_xml : str (optional)
     WAVECAR : str (optional)
     CHGCAR : str (optional)
+    TAUCAR : str (optional)
     """
 
     CONTCAR: Poscar | None = None
@@ -623,6 +625,7 @@ class VaspOutputTestData(TestData):
     vasprun_xml: str | None = None
     WAVECAR: str | None = None
     CHGCAR: str | None = None
+    TAUCAR: str | None = None
 
 
 class VaspTestData(TestData):

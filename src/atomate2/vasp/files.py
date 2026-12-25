@@ -40,6 +40,9 @@ def copy_vasp_outputs(
     the suffix will be removed. Additional vasp files will be also be copied with the
     same suffix applied. Lastly, this function will gunzip any gzipped files.
 
+    If "CHGCAR" is in ``additional_vasp_files``, the TAUCAR (kinetic energy density,
+    used to restart meta-GGA calculations) is also copied when it is present.
+
     Parameters
     ----------
     src_dir : str or Path
@@ -71,7 +74,9 @@ def copy_vasp_outputs(
 
     # find required files
     files = ("INCAR", "OUTCAR", "CONTCAR", "vasprun.xml", *additional_vasp_files)
-    required_files = [get_zfile(directory_listing, r + relax_ext) for r in files]
+    required_files = [
+        get_zfile(directory_listing, r + relax_ext) for r in files if r != "TAUCAR"
+    ]
 
     # find optional files; do not fail if KPOINTS is missing, this might be KSPACING
     # note: POTCAR files never have the relax extension, whereas KPOINTS files should
@@ -80,6 +85,20 @@ def copy_vasp_outputs(
         found_file = get_zfile(directory_listing, file, allow_missing=True)
         if found_file is not None:
             optional_files.append(found_file)
+
+    # TAUCAR goes with CHGCAR but is only written by VASP >= 6.6 for meta-GGAs or
+    # LTAU = True, so it is optional unless requested by name. Custodian does not add
+    # the relax extension to it, so fall back to the plain file name.
+    if {"CHGCAR", "TAUCAR"} & set(additional_vasp_files):
+        taucar = get_zfile(
+            directory_listing, "TAUCAR" + relax_ext, allow_missing=True
+        ) or get_zfile(
+            directory_listing,
+            "TAUCAR",
+            allow_missing="TAUCAR" not in additional_vasp_files,
+        )
+        if taucar is not None:
+            optional_files.append(taucar)
 
     # check at least one type of POTCAR file is included
     if len([f for f in optional_files if "POTCAR" in f.name]) == 0:

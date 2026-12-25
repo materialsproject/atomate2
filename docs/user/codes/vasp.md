@@ -972,7 +972,9 @@ There are two options when chaining workflows:
    set KSPACING), and the magnetic moments. Some workflows will also use other outputs.
    For example, the Band Structure workflow will copy the CHGCAR file (charge
    density) from the previous calculation. This can be achieved by setting both the
-   `structure` and `prev_dir` arguments.
+   `structure` and `prev_dir` arguments. Whenever the CHGCAR is copied, the TAUCAR
+   (kinetic energy density, written by VASP 6.6+ for meta-GGA calculations) is copied
+   too if the previous directory has one.
 
 These two examples are illustrated in the code below, where we chain a relaxation
 calculation and a static calculation.
