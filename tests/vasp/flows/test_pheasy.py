@@ -99,7 +99,7 @@ def test_pheasy_wf_vasp(
     assert ph_doc.has_imaginary_modes is False
     assert isinstance(ph_doc.force_constants, list)
     assert all(isinstance(cm, CalcMeta) for cm in ph_doc.calc_meta)
-    assert_allclose(ph_doc.total_dft_energy, -2.8733374)
+    assert_allclose(ph_doc.total_dft_energy, -5.7466748)
     assert_allclose(
         ph_doc.born,
         [

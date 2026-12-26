@@ -1199,6 +1199,7 @@ def generate_frequencies_eigenvectors(
         phonon_bandstructure=bs_symm_line,
         phonon_dos=dos,
         total_dft_energy=total_dft_energy_per_formula_unit,
+        formula_units=formula_units,
         has_imaginary_modes=imaginary_modes,
         force_constants=(
             {"force_constants": phonon.force_constants.tolist()}
