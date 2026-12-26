@@ -7,9 +7,7 @@ from typing import Literal
 
 from atomate2.common.flows.qha import CommonQhaMaker
 from atomate2.vasp.flows.phonons import PhononMaker
-from atomate2.vasp.jobs.core import TightRelaxMaker
-from atomate2.vasp.jobs.eos import EosRelaxMaker
-from atomate2.vasp.sets.core import TightRelaxSetGenerator
+from atomate2.vasp.jobs.core import TightRelaxConstVolMaker, TightRelaxMaker
 
 
 @dataclass
@@ -28,7 +26,7 @@ class QhaMaker(CommonQhaMaker):
         Name of the flows produced by this maker.
     initial_relax_maker: .TightRelaxMaker | None
         Maker to relax the input structure.
-    eos_relax_maker: .TightRelaxMaker | None
+    eos_relax_maker: .TightRelaxConstVolMaker | None
         Maker to relax deformed structures for the EOS fit.
         The volume has to be fixed!
     phonon_maker: .PhononMaker
@@ -63,12 +61,8 @@ class QhaMaker(CommonQhaMaker):
 
     name: str = "VASP QHA Maker"
     initial_relax_maker: TightRelaxMaker | None = field(default_factory=TightRelaxMaker)
-    eos_relax_maker: TightRelaxMaker | None = field(
-        default_factory=lambda: EosRelaxMaker(
-            input_set_generator=TightRelaxSetGenerator(
-                user_incar_settings={"ISIF": 2},
-            )
-        )
+    eos_relax_maker: TightRelaxConstVolMaker | None = field(
+        default_factory=TightRelaxConstVolMaker
     )
     phonon_maker: PhononMaker | None = field(
         default_factory=lambda: PhononMaker(bulk_relax_maker=None)
