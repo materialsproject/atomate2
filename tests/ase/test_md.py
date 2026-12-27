@@ -295,3 +295,41 @@ def test_npt_nose_hoover_rotates_atoms_with_cell(lj_fcc_ne_pars):
     assert result.trajectory.frame_properties[0]["temperature"] == pytest.approx(
         temperature
     )
+
+
+@pytest.mark.parametrize("site_property", ["velocities", "momenta"])
+def test_md_reset_velocities(lj_fcc_ne_pars, fcc_ne_structure, site_property):
+    """With reset_velocities, input velocities are ignored."""
+    from ase.md.velocitydistribution import MaxwellBoltzmannDistribution
+    from ase.units import fs
+
+    plain = fcc_ne_structure * (3, 3, 3)
+    atoms = plain.to_ase_atoms()
+    MaxwellBoltzmannDistribution(atoms, temperature_K=30, rng=np.random.default_rng(0))
+    motion = (
+        atoms.get_momenta()
+        if site_property == "momenta"
+        else atoms.get_velocities() * fs
+    )
+    moving = plain.copy()
+    moving.add_site_property(site_property, motion.tolist())
+
+    def first_frame(structure, ensemble):
+        result = LennardJonesMDMaker(
+            ensemble=ensemble,
+            temperature=300,
+            n_steps=1,
+            mb_velocity_seed=3,
+            reset_velocities=True,
+            calculator_kwargs=lj_fcc_ne_pars,
+        ).run_ase(structure)
+        return result.trajectory.frame_properties[0]
+
+    # NVT: the same Maxwell-Boltzmann velocities as from a structure without any
+    np.testing.assert_allclose(
+        first_frame(moving, "nvt")["velocities"],
+        first_frame(plain, "nvt")["velocities"],
+    )
+    assert first_frame(moving, "nvt")["temperature"] == pytest.approx(300, rel=0.5)
+    # NVE: starts at rest, as from a structure without velocities
+    assert first_frame(moving, "nve")["temperature"] == pytest.approx(0)

@@ -100,6 +100,12 @@ class ForceFieldMDMaker(ForceFieldMixin, AseMDMaker):
         Whether to initialize the atomic velocities with zero linear momentum
     zero_angular_momentum : bool = False
         Whether to initialize the atomic velocities with zero angular momentum
+    reset_velocities : bool = False
+        If False, an MD run continues from the velocities of the input structure
+        (for example the output structure of a previous MD run) when it has any.
+        If True, they are ignored, and the run starts like one from a structure
+        without velocities (Maxwell-Boltzmann velocities at the initial
+        temperature, or at rest for NVE).
     task_document_kwargs: dict or None (deprecated)
         Options to pass to the TaskDoc.
     """
