@@ -129,7 +129,7 @@ def test_ga_search(clean_dir):
 
 
 def test_decomposed_structures_labelled_or_excluded():
-    # a Cu slab split in two by a 3 A gap: two fragments
+    # a Cu slab split in two by a 3 A gap: two fragments, 3 A thicker
     pristine = Structure(
         Lattice.tetragonal(2.55, 30),
         ["Cu"] * 4,
@@ -147,17 +147,63 @@ def test_decomposed_structures_labelled_or_excluded():
         "supercell": [1, 1, 1],
     }
     relaxations = {"energies_per_atom": [-0.01], "structures": [split]}
-    maker = _emt_ga_maker()
+    maker = _emt_ga_maker(slab=True)
 
     [kept] = maker._classify([candidate], relaxations, 0.0, pristine)  # noqa: SLF001
     assert kept.status == "lower"  # by default a label only
     assert kept.structure_class == "decomposed"
-    assert kept.structure_class_reasons == ["2 fragments (pristine 1)"]
+    assert len(kept.structure_class_reasons) == 2  # fragments and thickness
 
     [excluded] = maker._classify(  # noqa: SLF001
         [candidate], relaxations, 0.0, pristine, exclude_decomposed=True
     )
     assert (excluded.status, excluded.exclusion_reason) == ("excluded", "decomposed")
+
+
+def test_slab_keeps_vacuum_axis(clean_dir):
+    # three-layer Cu(111) slab, 30 A along the vacuum axis
+    slab = Structure(
+        Lattice.hexagonal(2.55, 30),
+        ["Cu"] * 3,
+        [[0, 0, 0.42], [1 / 3, 2 / 3, 0.48], [2 / 3, 1 / 3, 0.54]],
+    )
+    maker = _emt_maker(
+        slab=True,
+        relax_kwargs={"fmax": 1e-3, "filter_kwargs": {"scalar_pressure": 0.0}},
+        max_iterations=1,
+        amplitudes=(0.1,),
+    )
+    assert maker.slab
+    mask = [1, 1, 0, 0, 0, 1]
+    # the user's filter settings are kept, the mask is added
+    assert maker.relax_maker.relax_kwargs["filter_kwargs"] == {
+        "scalar_pressure": 0.0,
+        "mask": mask,
+    }
+    assert maker.phonon_maker.bulk_relax_maker.relax_kwargs["filter_kwargs"] == {
+        "mask": mask
+    }
+
+    flow = maker.make(slab)
+    store = JobStore(MemoryStore(), additional_stores={"data": MemoryStore()})
+    run_locally(flow, store=store, create_folders=True, ensure_success=True)
+    doc = flow.output.resolve(store)
+
+    # the phonon supercell is repeated in-plane only
+    supercells = [
+        d["output"]["supercell_matrix"]
+        for d in store.query({"output.supercell_matrix": {"$exists": True}})
+        if "phonon_bandstructure" in d["output"]
+    ]
+    assert supercells
+    for matrix in supercells:
+        assert matrix[2] == [0, 0, 1]
+        assert matrix[0][2] == matrix[1][2] == 0
+    # no structure of the flow changes the vacuum axis
+    for iteration in doc.iterations:
+        assert iteration.structure.lattice.c == pytest.approx(30, abs=1e-6)
+        assert iteration.structure.lattice.alpha == pytest.approx(90, abs=1e-6)
+    assert doc.structure.lattice.c == pytest.approx(30, abs=1e-6)
 
 
 def test_follow_from_existing_phonon_calculation(clean_dir):

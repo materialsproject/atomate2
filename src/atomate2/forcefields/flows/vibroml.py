@@ -12,10 +12,20 @@ from atomate2.common.flows.vibroml import (
 from atomate2.forcefields.flows.phonons import PhononMaker
 from atomate2.forcefields.jobs import ForceFieldRelaxMaker
 
+#: Strain mask (xx, yy, zz, yz, xz, xy) of the cell filter that keeps the vacuum
+#: axis of a 2D slab fixed
+SLAB_STRAIN_MASK = [1, 1, 0, 0, 0, 1]
+
 if TYPE_CHECKING:
     from typing import Self
 
     from atomate2.forcefields import MLFF
+
+
+def _with_slab_mask(relax_kwargs: dict) -> dict:
+    """Relaxer keyword arguments with the cell-filter mask of a 2D slab."""
+    filter_kwargs = {**relax_kwargs.get("filter_kwargs", {}), "mask": SLAB_STRAIN_MASK}
+    return {**relax_kwargs, "filter_kwargs": filter_kwargs}
 
 
 class _FromForceFieldMixin:
@@ -32,6 +42,7 @@ class _FromForceFieldMixin:
         calculator_kwargs: dict | None = None,
         relax_kwargs: dict | None = None,
         phonon_kwargs: dict | None = None,
+        slab: bool = False,
         **kwargs,
     ) -> Self:
         """
@@ -50,6 +61,13 @@ class _FromForceFieldMixin:
         phonon_kwargs : dict | None
             Additional keyword arguments of the force-field phonon maker,
             :obj:`~atomate2.forcefields.flows.phonons.PhononMaker`.
+        slab : bool
+            2D slab with vacuum along the third cell vector, which must be
+            perpendicular to the first two. The maker analyses the phonons on a
+            2D q-mesh and band path and builds no supercells along the vacuum
+            axis, and all cell relaxations (of the initial structure by the
+            phonon maker and of the distorted structures) keep the vacuum axis
+            fixed (strain mask ``[1, 1, 0, 0, 0, 1]`` of the cell filter).
         **kwargs
             Additional keyword arguments of this maker.
 
@@ -62,16 +80,24 @@ class _FromForceFieldMixin:
             calculator_kwargs=calculator_kwargs,
             **(phonon_kwargs or {}),
         )
+        if slab and phonon_maker.bulk_relax_maker is not None:
+            phonon_maker.bulk_relax_maker.relax_kwargs = _with_slab_mask(
+                phonon_maker.bulk_relax_maker.relax_kwargs
+            )
         # BFGS: along soft modes the energy surface is very flat, and FIRE often
         # stops at its step limit before reaching the distorted minimum
         relax_maker = ForceFieldRelaxMaker(
             force_field_name=force_field_name,
             calculator_kwargs=calculator_kwargs or {},
-            relax_kwargs=relax_kwargs or {"fmax": 1e-3},
+            relax_kwargs=(_with_slab_mask if slab else dict)(
+                relax_kwargs or {"fmax": 1e-3}
+            ),
             optimizer_kwargs={"optimizer": "BFGS"},
             steps=2000,
         )
-        return cls(phonon_maker=phonon_maker, relax_maker=relax_maker, **kwargs)
+        return cls(
+            phonon_maker=phonon_maker, relax_maker=relax_maker, slab=slab, **kwargs
+        )
 
 
 @dataclass

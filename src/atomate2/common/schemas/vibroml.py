@@ -191,8 +191,8 @@ class SoftModeCandidate(BaseModel):
         description="Geometry of the relaxed structure against the initial one "
         "(VibroML's classify_structure): 'distortion' (same coordination), "
         "'reconstruction' (other coordination) or 'decomposed' (more bond-graph "
-        "fragments, or new short molecular bonds); a "
-        "label unless the GA excludes decomposed structures",
+        "fragments, new short molecular bonds, or in slab mode a thickness change "
+        "above 2 A); a label unless the GA excludes decomposed structures",
     )
     structure_class_reasons: list[str] | None = Field(
         None, description="Why the structure is classified as decomposed"

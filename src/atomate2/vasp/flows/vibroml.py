@@ -23,6 +23,10 @@ class SoftModeFollowingMaker(BaseSoftModeFollowingMaker):
     :obj:`~atomate2.vasp.flows.phonons.PhononMaker`) and stores the force
     constants.
 
+    For 2D slabs, VASP cannot keep the vacuum axis fixed during relaxation
+    through a mask as the force-field relaxer does; an appropriate ISIF or
+    constraint setup must be provided in ``relax_maker``.
+
     Parameters
     ----------
     name: str
@@ -48,7 +52,9 @@ class GASoftModeMaker(BaseGASoftModeMaker):
     """
     Genetic-algorithm search along soft modes with VASP.
 
-    See :obj:`.BaseGASoftModeMaker` for the procedure and parameters.
+    See :obj:`.BaseGASoftModeMaker` for the procedure and parameters. The 2D-slab
+    relaxation mask is not available with VASP (see
+    :obj:`.SoftModeFollowingMaker`).
 
     Parameters
     ----------

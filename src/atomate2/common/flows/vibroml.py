@@ -75,6 +75,13 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
     max_energy_drop: float
         Relaxed distortions more than this below the reference (eV/atom) are
         excluded as likely decomposition.
+    slab: bool
+        Treat structures as 2D slabs with vacuum along the third cell vector
+        (perpendicular to the first two): 2D q-mesh and band path, phonon and
+        distortion supercells repeated in-plane only (the phonon supercell is
+        diagonal, each in-plane vector repeated to at least the phonon maker's
+        ``min_length``). The relax makers must keep the vacuum axis fixed
+        themselves (see the force-field ``from_force_field_name(slab=True)``).
     """
 
     name: str = "soft mode following"
@@ -87,6 +94,7 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
     max_atoms: int | None = 200
     energy_tolerance: float = 1e-3
     max_energy_drop: float = 0.5
+    slab: bool = False
 
     def make(self, structure: Structure) -> Flow:
         """Make the soft-mode following flow.
@@ -139,10 +147,19 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
     ) -> Flow:
         jobs = []
         if phonon_doc is None:
-            phonons = self.phonon_maker.make(structure)
+            supercell_matrix = (
+                _slab_supercell_matrix(structure, self.phonon_maker.min_length or 20.0)
+                if self.slab
+                else None
+            )
+            phonons = self.phonon_maker.make(
+                structure, supercell_matrix=supercell_matrix
+            )
             jobs.append(phonons)
             phonon_doc = phonons.output
-        stability = analyze_phonon_stability(phonon_doc, threshold=self.threshold)
+        stability = analyze_phonon_stability(
+            phonon_doc, threshold=self.threshold, slab=self.slab
+        )
         step = self.follow(
             stability.output,
             iteration,
@@ -289,7 +306,7 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
             else:
                 atoms = AseAtomsAdaptor.get_atoms(structure)
                 flags = structure_flags(atoms)
-                geometry = classify_structure(atoms, pristine_atoms)
+                geometry = classify_structure(atoms, pristine_atoms, slab=self.slab)
                 if flags["steric_clash"]:
                     status, reason = "excluded", "steric_clash"
                 elif flags["incoherent"]:
@@ -355,7 +372,7 @@ class BaseSoftModeFollowingMaker(Maker, ABC):
                 reference,
             )
         next_iteration = self._iteration(
-            _primitive_standard(best_structure),
+            _primitive_standard(best_structure, self.slab),
             record["iteration"] + 1,
             [*history, record],
             initial_structure,
@@ -514,7 +531,9 @@ class BaseGASoftModeMaker(BaseSoftModeFollowingMaker):
 
         modes = self._ga_modes(stability_doc)
         primitive = AseAtomsAdaptor.get_atoms(stability_doc.structure)
-        supercells = ga_supercells(modes[0].q_point, len(primitive), self.max_atoms)
+        supercells = ga_supercells(
+            modes[0].q_point, len(primitive), self.max_atoms, self.slab
+        )
         seed = (
             None
             if self.seed is None
@@ -534,7 +553,7 @@ class BaseGASoftModeMaker(BaseSoftModeFollowingMaker):
         ]
         candidates = []
         for individual in individuals:
-            atoms = ga_structure(primitive, vibroml_modes, individual, mode_pool=pool)
+            atoms = ga_structure(primitive, vibroml_modes, individual, self.slab, pool)
             if atoms is None:  # unphysical cell transformation
                 continue
             candidates.append(
@@ -653,11 +672,33 @@ def _finish(
     )
 
 
-def _primitive_standard(structure: Structure) -> Structure:
+def _primitive_standard(structure: Structure, slab: bool) -> Structure:
     """Reduce a followed structure to its standard primitive cell, as VibroML.
 
-    VibroML does this before the phonons of the next iteration.
+    VibroML does this before the phonons of the next iteration. For a slab, the
+    structure is kept as it is if the standard cell would not keep the vacuum axis
+    as the third lattice vector (same length, perpendicular to the first two).
     """
     from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
 
-    return SpacegroupAnalyzer(structure).get_primitive_standard_structure()
+    primitive = SpacegroupAnalyzer(structure).get_primitive_standard_structure()
+    if slab:
+        lattice = primitive.lattice
+        keeps_vacuum_axis = (
+            abs(lattice.c - structure.lattice.c) < 1e-3
+            and abs(lattice.alpha - 90) < 1e-3
+            and abs(lattice.beta - 90) < 1e-3
+        )
+        if not keeps_vacuum_axis:
+            logger.warning(
+                "The standard primitive cell of the followed slab does not keep "
+                "the vacuum axis; continuing with the unreduced structure."
+            )
+            return structure
+    return primitive
+
+
+def _slab_supercell_matrix(structure: Structure, min_length: float) -> list:
+    """Diagonal in-plane supercell matrix of a slab (no repetition along c)."""
+    n_a, n_b = (max(1, int(np.ceil(min_length / x))) for x in structure.lattice.abc[:2])
+    return [[n_a, 0, 0], [0, n_b, 0], [0, 0, 1]]

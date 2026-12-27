@@ -640,7 +640,7 @@ This installs `vibroml>=0.2.1` together with the dependencies of the phonon and 
 2. Analyse the stability: soft fraction, integrated curvature and instability frequency on a q-mesh, and the frequencies at the high-symmetry points. Modes below `threshold` (default -0.1 THz) are soft. As in VibroML, the analysis uses the unit cell of the phonon calculation (the structure given), not the primitive cell found by phonopy, so the q-mesh, the high-symmetry points and the supercells of the distortions refer to that cell.
 3. Displace the structure along the softest modes (at most `max_soft_modes`, default 2), along +u and -u for each amplitude in `amplitudes` (default 0.1 and 0.3 Å), in supercells commensurate with the q-point (at most `max_atoms`, default 200 atoms).
 4. Relax the distorted structures and the undistorted reference with `relax_maker` (`TightRelaxMaker` by default).
-5. Continue from the distortion with the lowest energy, if it lowers the energy per atom by more than `energy_tolerance` (default 1e-3 eV/atom). As in VibroML, the relaxed distortion is reduced to its standard primitive cell before the next iteration.
+5. Continue from the distortion with the lowest energy, if it lowers the energy per atom by more than `energy_tolerance` (default 1e-3 eV/atom). As in VibroML, the relaxed distortion is reduced to its standard primitive cell before the next iteration (for a 2D slab, only if the reduction keeps the vacuum axis as the third lattice vector).
 
 The flow stops when the structure is dynamically stable, when no distortion lowers the energy, when the analysis finds no soft mode at the high-symmetry points, or after `max_iterations` distortion steps (default 3).
 
@@ -730,7 +730,7 @@ flow = Flow([phonon_flow, stability])
 
 For force-field phonon workflows, see {ref}`VibroML workflows with forcefields <vibroml-forcefields>`.
 
-The arguments are `threshold` (THz), `q_mesh` (default: VibroML's adaptive mesh) and `slab` (2D slab with vacuum along the third lattice vector: 2D q-mesh and band path).
+The arguments are `threshold` (THz), `q_mesh` (default: VibroML's adaptive mesh) and `slab` (see below).
 
 `is_dynamically_stable` is a harmonic criterion. It is `True` if no frequency is below `threshold` on the sampled q-mesh (`q_mesh`) and at the high-symmetry points. Instabilities between the sampled q-points and anharmonic effects are not necessarily captured.
 
@@ -769,6 +769,18 @@ run_locally(flow, store=store, create_folders=True, ensure_success=True)
 doc = flow.output.resolve(store)
 print(doc.stop_reason, doc.energy_change_per_atom)
 ```
+
+#### 2D materials
+
+For a 2D slab with vacuum along the third lattice vector (perpendicular to the first two), set `slab=True`.
+The phonon analysis then uses a 2D q-mesh and band path, and the phonon and distortion supercells are repeated in the plane only.
+
+```python
+flow = SoftModeFollowingMaker(slab=True).make(slab_structure)
+```
+
+VASP relaxations cannot keep the vacuum axis fixed through a mask as the force-field relaxations do.
+The relaxation of the distorted structures (`relax_maker`) and of the initial structure (`bulk_relax_maker` of the phonon maker) must be set up by the user, for example with constraints that keep the vacuum axis fixed.
 
 #### Citation
 

@@ -298,6 +298,7 @@ The arguments of `from_force_field_name` are
 - `force_field_name` and `calculator_kwargs`: as for any forcefield job,
 - `relax_kwargs`: keyword arguments of the ASE relaxer of the distorted structures (default `{"fmax": 1e-3}`),
 - `phonon_kwargs`: additional arguments of the force-field `PhononMaker`, for example `{"min_length": 15.0}`,
+- `slab`: 2D slab (see below),
 - any other keyword argument of the maker (`threshold`, `amplitudes`, `max_soft_modes`, `max_iterations`, `max_atoms`, `energy_tolerance`, `max_energy_drop`).
 
 The phonon maker relaxes each structure before computing its phonons, so the input structure does not need to be relaxed.
@@ -334,6 +335,20 @@ ga_flow = GASoftModeMaker.from_force_field_name(
 
 Relaxed structures are labelled `distortion`, `reconstruction` or `decomposed` against the initial structure in `structure_class`.
 With `exclude_decomposed=True` the GA does not select decomposed structures; by default they are only labelled.
+
+### 2D materials
+
+For a 2D slab, with vacuum along the third lattice vector (perpendicular to the first two), use `slab=True`.
+
+```python
+slab_maker = SoftModeFollowingMaker.from_force_field_name(
+    "MACE_MP_0", calculator_kwargs={"model": "medium-omat-0"}, slab=True
+)
+flow = slab_maker.make(slab_structure)
+```
+
+With `slab=True`, the stability analysis uses a 2D q-mesh and band path, and the phonon and distortion supercells are repeated in the plane only.
+All cell relaxations (of the initial structure in the phonon maker and of the distorted structures) use the strain mask `[1, 1, 0, 0, 0, 1]` of the cell filter, which keeps the vacuum axis fixed.
 
 ### Reading the results
 
