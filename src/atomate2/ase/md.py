@@ -163,6 +163,12 @@ class AseMDMaker(AseMaker, ABC):
         Whether to initialize the atomic velocities with zero linear momentum
     zero_angular_momentum : bool = False
         Whether to initialize the atomic velocities with zero angular momentum
+    reset_velocities : bool = False
+        If False, an MD run continues from the velocities of the input structure
+        (for example the output structure of a previous MD run) when it has any.
+        If True, they are ignored, and the run starts like one from a structure
+        without velocities (Maxwell-Boltzmann velocities at the initial
+        temperature, or at rest for NVE).
     verbose : bool = False
         Whether to print stdout to screen during the MD run.
     use_emmet_models : bool = False
@@ -187,6 +193,7 @@ class AseMDMaker(AseMaker, ABC):
     mb_velocity_seed: int | None = None
     zero_linear_momentum: bool = False
     zero_angular_momentum: bool = False
+    reset_velocities: bool = False
     verbose: bool = False
     use_emmet_models: bool = SETTINGS.ASE_FORCEFIELD_USE_EMMET_MODELS
 
@@ -378,7 +385,9 @@ class AseMDMaker(AseMaker, ABC):
         # stores them as "velocities" in A/fs (recent versions) or as "momenta"
         # (older versions), and to_ase_atoms restores the ones its version writes
         velocities = mol_or_struct.site_properties.get("velocities")
-        if velocities is not None and not atoms.has("momenta"):
+        if self.reset_velocities:
+            atoms.arrays.pop("momenta", None)
+        elif velocities is not None and not atoms.has("momenta"):
             atoms.set_velocities(np.asarray(velocities) / units.fs)
         has_velocities = atoms.has("momenta")
 
