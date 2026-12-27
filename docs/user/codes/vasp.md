@@ -662,14 +662,40 @@ If a custom `phonon_maker` is given, it must also store the force constants.
 Relaxed distortions are excluded if they have steric clashes or an incoherent bond network, or if their energy is more than `max_energy_drop` (default 0.5 eV/atom) below the reference, which indicates decomposition.
 The relaxation settings (for example the input set of `relax_maker`) must be consistent with those of the phonon maker, because the energies of distorted structures are compared with the energy of the relaxed reference.
 
+#### Genetic-algorithm search
+
+`GASoftModeMaker` takes the same arguments as `SoftModeFollowingMaker` and replaces the fixed distortions of each iteration by a genetic-algorithm search along the soft modes.
+It reproduces the genetic algorithm of the VibroML command line (`--method ga`) with the same defaults: a first generation of `population_size=100` individuals, `num_offspring=50` individuals in each later generation, `generations=3`, `mutation_rate=0.2`, and the same bounds of the mode amplitudes, cell scales and cell angles.
+An individual is a displacement along the softest mode, an admixture of the next soft mode (`mode2_ratio`), a cell transformation and a supercell.
+From the second iteration on, a mutation can replace the second mode by any mode below the threshold at a high-symmetry point.
+The fitness is the relaxed energy per atom, and each generation is relaxed in parallel.
+After the last generation, the lowest-energy candidate of all generations is followed.
+One difference from the command line concerns the iterations: when an iteration finds no candidate that lowers the energy, the command-line GA starts the next iteration again from the lowest-energy structure found so far, whereas this workflow stops with `stop_reason="no_lower_energy_distortion"`; it also stops as soon as the structure is dynamically stable.
+
+```python
+from atomate2.vasp.flows.vibroml import GASoftModeMaker
+
+flow = GASoftModeMaker(
+    population_size=50, num_offspring=25, generations=3, seed=42
+).make(structure)
+```
+
+Each individual is a VASP relaxation, so the default settings generate up to 200 relaxations per iteration (100 + 2 × 50).
+`seed` makes the search reproducible.
+
+Relaxed structures are classified against the initial structure as `distortion` (same coordination), `reconstruction` (different coordination) or `decomposed` (the structure has split into fragments or formed new molecular bonds).
+This is a label stored in `structure_class`; it does not affect the selection unless `exclude_decomposed=True` is set in `GASoftModeMaker`.
+
 #### Relation to the VibroML command line
 
-- `SoftModeFollowingMaker` follows each soft mode with fixed displacement amplitudes along +u and -u, without the cell scaling and mode mixing of the grid search of `--method traditional`. It needs fewer relaxations, but it can stop in a different minimum than the grid search.
+- `GASoftModeMaker` reproduces `--method ga` (same operators, parameters and defaults), except for the difference in the iterations described above; with `seed` it is also reproducible.
+- `--method traditional`, a grid search over the displacement scales, isotropic cell scales and mode-2 ratios of each iteration, is the first generation of the genetic algorithm without evolution: `GASoftModeMaker(generations=1, population_size=1)` relaxes exactly this grid (`initial_displacement_scales`, `initial_cell_scales`, `initial_mode2_ratios`) and nothing else.
+- `SoftModeFollowingMaker` is a lighter scheme: fixed displacement amplitudes along +u and -u of each soft mode, without cell scaling or mode mixing. It needs fewer relaxations, but it can stop in a different minimum than the grid search.
 - atomate2 computes the phonons with phonopy, so the results correspond to VibroML run with its phonopy backend. With small supercells, the stability metrics on the q-mesh, and the stability of borderline structures, can differ from those of VibroML's default ASE finite differences; the frequencies at the q-points commensurate with the supercell agree. Converged supercells (the `min_length` of the phonon maker) remove the difference.
 
 #### Starting from an existing phonon calculation
 
-The maker can start from the output of an existing atomate2 phonon workflow, which saves the phonon calculation of the first iteration.
+Both makers can start from the output of an existing atomate2 phonon workflow, which saves the phonon calculation of the first iteration.
 The phonon workflow must store the force constants, and its structure must be relaxed with the settings of the `phonon_maker` of the VibroML maker.
 
 ```python
@@ -728,7 +754,8 @@ The output of the soft-mode following flows is a `SoftModeFollowingDoc` with the
 - `iterations`: one `SoftModeIteration` per phonon analysis, with the analysed `structure`, its `soft_modes`, the relaxed `candidates` and the index `selected_candidate` of the one followed,
 - `final_stability`: the `PhononStabilityDoc` of the final structure.
 
-Each candidate (`SoftModeCandidate`) has its `label`, `q_point`, `amplitude` (negative for -u), `supercell`, `energy_per_atom`, `energy_change` (relative to the relaxed reference), `status` (`lower`, `not_lower`, `excluded` or `failed`), `exclusion_reason` and `structure_class`.
+Each candidate (`SoftModeCandidate`) has its `label`, `q_point`, `amplitude` (negative for -u; `None` for the genetic algorithm), `supercell`, `energy_per_atom`, `energy_change` (relative to the relaxed reference), `status` (`lower`, `not_lower`, `excluded` or `failed`), `exclusion_reason` and `structure_class`.
+Candidates of the genetic algorithm also have `generation` and `ga_parameters`.
 
 If the flow is run with `run_locally`, the final document comes from a chain of replaced jobs and is obtained by resolving the flow output against the store.
 The `JobStore` needs a `"data"` additional store.

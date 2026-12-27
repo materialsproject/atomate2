@@ -96,7 +96,7 @@ class PhononStabilityDoc(StructureMetadata):
     soft_bands: list[SoftMode] | None = Field(
         None,
         description="All modes below threshold at the high-symmetry points, softest "
-        "first",
+        "first (pool of the GA's second-mode replacement)",
     )
     vibroml_version: str | None = Field(None, description="VibroML version used")
 
@@ -164,7 +164,7 @@ class SoftModeCandidate(BaseModel):
     amplitude: float | None = Field(
         None,
         description="Largest atomic displacement of the initial distortion (A); "
-        "negative for a displacement along -u",
+        "negative for a displacement along -u. None for GA candidates",
     )
     supercell: list[int] = Field(description="Diagonal supercell of the distortion")
     energy_per_atom: float | None = Field(
@@ -183,7 +183,8 @@ class SoftModeCandidate(BaseModel):
         None,
         description="'steric_clash', 'incoherent' (unbound atoms or a "
         "non-percolating bond network), 'energy_drop' (larger than the allowed "
-        "maximum, likely decomposition)",
+        "maximum, likely decomposition) or 'decomposed' (structure_class, if the "
+        "GA excludes decomposed structures)",
     )
     structure_class: str | None = Field(
         None,
@@ -191,7 +192,7 @@ class SoftModeCandidate(BaseModel):
         "(VibroML's classify_structure): 'distortion' (same coordination), "
         "'reconstruction' (other coordination) or 'decomposed' (more bond-graph "
         "fragments, or new short molecular bonds); a "
-        "label",
+        "label unless the GA excludes decomposed structures",
     )
     structure_class_reasons: list[str] | None = Field(
         None, description="Why the structure is classified as decomposed"

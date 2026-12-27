@@ -1,11 +1,14 @@
-"""VibroML soft-mode following with force fields."""
+"""VibroML soft-mode following and GA search with force fields."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from atomate2.common.flows.vibroml import BaseSoftModeFollowingMaker
+from atomate2.common.flows.vibroml import (
+    BaseGASoftModeMaker,
+    BaseSoftModeFollowingMaker,
+)
 from atomate2.forcefields.flows.phonons import PhononMaker
 from atomate2.forcefields.jobs import ForceFieldRelaxMaker
 
@@ -91,6 +94,30 @@ class SoftModeFollowingMaker(_FromForceFieldMixin, BaseSoftModeFollowingMaker):
     """
 
     name: str = "force field soft mode following"
+    phonon_maker: PhononMaker = field(default_factory=PhononMaker)
+    relax_maker: ForceFieldRelaxMaker = field(
+        default_factory=lambda: ForceFieldRelaxMaker(force_field_name="CHGNet")
+    )
+
+
+@dataclass
+class GASoftModeMaker(_FromForceFieldMixin, BaseGASoftModeMaker):
+    """
+    Genetic-algorithm search along soft modes with a machine-learned force field.
+
+    See :obj:`.BaseGASoftModeMaker` for the procedure and parameters.
+
+    Parameters
+    ----------
+    name: str
+        Name of the flows produced by this maker.
+    phonon_maker: .PhononMaker
+        Force-field phonon maker of each structure.
+    relax_maker: ForceFieldRelaxMaker
+        Force-field relaxation of the GA individuals and the reference.
+    """
+
+    name: str = "force field GA soft mode search"
     phonon_maker: PhononMaker = field(default_factory=PhononMaker)
     relax_maker: ForceFieldRelaxMaker = field(
         default_factory=lambda: ForceFieldRelaxMaker(force_field_name="CHGNet")

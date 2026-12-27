@@ -235,7 +235,7 @@ If they are not close to zero, use the symmetrization of the model if it has one
 
 ## VibroML workflows with forcefields
 
-[VibroML](https://github.com/rogeriog/VibroML) workflows analyse the dynamical stability of a structure and remove its imaginary modes by soft-mode following.
+[VibroML](https://github.com/rogeriog/VibroML) workflows analyse the dynamical stability of a structure and remove its imaginary modes by soft-mode following or a genetic-algorithm (GA) search.
 The phonons are computed by the atomate2 force-field `PhononMaker` (phonopy), and VibroML analyses the stored force constants.
 Install the optional extra together with the forcefield of your choice:
 
@@ -243,7 +243,7 @@ Install the optional extra together with the forcefield of your choice:
 pip install 'atomate2[vibroml]'
 ```
 
-The procedure, the parameters and the outputs of the soft-mode following workflow are described in the section "VibroML: dynamical stability and soft-mode following" of the [VASP documentation](vasp.md); the maker class is the same, with the same parameters.
+The procedure, the parameters and the outputs of the soft-mode following and GA workflows are described in the section "VibroML: dynamical stability and soft-mode following" of the [VASP documentation](vasp.md); the maker classes are the same, with the same parameters.
 Here only the force-field constructor and the force-field-specific features are described.
 
 ### Phonon stability analysis
@@ -317,9 +317,27 @@ flow = Flow([phonon_flow, maker.make_from_phonon_doc(phonon_flow.output)])
 
 The same forcefield and settings must be used for the phonon calculation and the maker, because the energies of the distorted structures are compared with the relaxed reference.
 
+### GA search
+
+`GASoftModeMaker` has the same constructor and reproduces the GA of the VibroML command line (`--method ga`, population 100, 50 offspring, 3 generations, mutation rate 0.2).
+
+```python
+from atomate2.forcefields.flows.vibroml import GASoftModeMaker
+
+ga_flow = GASoftModeMaker.from_force_field_name(
+    "MACE_MP_0",
+    calculator_kwargs={"model": "medium-omat-0"},
+    seed=42,
+    exclude_decomposed=True,
+).make(structure)
+```
+
+Relaxed structures are labelled `distortion`, `reconstruction` or `decomposed` against the initial structure in `structure_class`.
+With `exclude_decomposed=True` the GA does not select decomposed structures; by default they are only labelled.
+
 ### Reading the results
 
-The output of the soft-mode following flow is a `SoftModeFollowingDoc`.
+The output of the soft-mode following and GA flows is a `SoftModeFollowingDoc`.
 
 - `stop_reason` is `stable`, `no_lower_energy_distortion`, `no_candidates` or `max_iterations`.
 - `is_dynamically_stable` and `final_stability` give the stability of the final structure.

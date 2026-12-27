@@ -8,7 +8,7 @@ from pymatgen.core.structure import Structure
 pytest.importorskip("vibroml.api")
 
 from atomate2.vasp.flows.phonons import PhononMaker
-from atomate2.vasp.flows.vibroml import SoftModeFollowingMaker
+from atomate2.vasp.flows.vibroml import GASoftModeMaker, SoftModeFollowingMaker
 from atomate2.vasp.jobs.core import TightRelaxMaker
 
 
@@ -28,7 +28,7 @@ def _phonon_maker() -> PhononMaker:
     )
 
 
-@pytest.mark.parametrize("maker_cls", [SoftModeFollowingMaker])
+@pytest.mark.parametrize("maker_cls", [SoftModeFollowingMaker, GASoftModeMaker])
 def test_stable_si_stops_at_once(
     mock_vasp, clean_dir, si_structure: Structure, maker_cls
 ):
@@ -47,7 +47,7 @@ def test_stable_si_stops_at_once(
     assert doc.iterations[0].candidates == []
 
 
-@pytest.mark.parametrize("maker_cls", [SoftModeFollowingMaker])
+@pytest.mark.parametrize("maker_cls", [SoftModeFollowingMaker, GASoftModeMaker])
 def test_default_makers(maker_cls):
     maker = maker_cls()
     assert isinstance(maker.phonon_maker, PhononMaker)

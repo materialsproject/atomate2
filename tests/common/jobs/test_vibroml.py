@@ -98,6 +98,17 @@ def test_unstable_structure(unstable_doc, clean_dir):
     assert doc.soft_bands[0] == m_mode
     assert all(m.frequency < -0.1 for m in doc.soft_bands)
 
+    # the GA's second-mode replacement pool: all soft bands, none in iteration 1
+    from atomate2.forcefields.flows.vibroml import GASoftModeMaker
+
+    maker = GASoftModeMaker.from_force_field_name(
+        {"@module": "ase.calculators.emt", "@callable": "EMT"}
+    )
+    assert maker._ga_pool(doc, 1) == []  # noqa: SLF001
+    pool = maker._ga_pool(doc, 2)  # noqa: SLF001
+    assert [(m["label"], m["band_index"]) for m in pool] == [
+        (m.label, m.band_index) for m in doc.soft_bands
+    ]
     # the document survives jobflow's storage path (jsanitize -> JSON -> decode)
     stored = json.loads(json.dumps(jsanitize(doc, strict=True, allow_bson=True)))
     restored = PhononStabilityDoc.model_validate(MontyDecoder().process_decoded(stored))
