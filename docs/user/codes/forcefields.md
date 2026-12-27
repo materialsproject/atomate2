@@ -230,3 +230,45 @@ This makes each force call 30 to 100 times slower for orders 1 and 3.
 
 Before using a new forcefield for phonons, compute the forces in the undisplaced supercell of a relaxed symmetric structure.
 If they are not close to zero, use the symmetrization of the model if it has one, or a model that is equivariant.
+
+(vibroml-forcefields)=
+
+## VibroML workflows with forcefields
+
+[VibroML](https://github.com/rogeriog/VibroML) analyses the dynamical stability of a structure from the force constants of a phonon calculation.
+The phonons are computed by the atomate2 force-field `PhononMaker` (phonopy), and VibroML analyses the stored force constants.
+Install the optional extra together with the forcefield of your choice:
+
+```bash
+pip install 'atomate2[vibroml]'
+```
+
+### Phonon stability analysis
+
+`analyze_phonon_stability` analyses the force constants of a force-field phonon calculation (the force-field `PhononMaker` stores them by default):
+
+```python
+from atomate2.common.jobs.vibroml import analyze_phonon_stability
+from atomate2.forcefields.flows.phonons import PhononMaker
+from jobflow import Flow
+from pymatgen.core.structure import Structure
+
+structure = Structure(
+    lattice=[[0, 2.13, 2.13], [2.13, 0, 2.13], [2.13, 2.13, 0]],
+    species=["Mg", "O"],
+    coords=[[0, 0, 0], [0.5, 0.5, 0.5]],
+)
+
+phonon_flow = PhononMaker.from_force_field_name(
+    "MACE_MP_0", calculator_kwargs={"model": "medium-omat-0"}
+).make(structure)
+stability = analyze_phonon_stability(phonon_flow.output, threshold=-0.1)
+flow = Flow([phonon_flow, stability])
+```
+
+The arguments, the output (`PhononStabilityDoc`) and the scope of the stability criterion are described in the VibroML section of the [VASP documentation](vasp.md).
+
+### Citation
+
+If you use this analysis, please cite VibroML:
+R. A. Gouvêa and G.-M. Rignanese, *VibroML: an automated toolkit for high-throughput vibrational analysis and dynamic instability remediation of crystalline materials using machine-learned potentials*, [arXiv:2604.27685](https://arxiv.org/abs/2604.27685) (2026).
