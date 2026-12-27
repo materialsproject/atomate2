@@ -235,7 +235,7 @@ If they are not close to zero, use the symmetrization of the model if it has one
 
 ## VibroML workflows with forcefields
 
-[VibroML](https://github.com/rogeriog/VibroML) workflows analyse the dynamical stability of a structure and remove its imaginary modes by soft-mode following or a genetic-algorithm (GA) search.
+[VibroML](https://github.com/rogeriog/VibroML) workflows analyse the dynamical stability of a structure, remove its imaginary modes by soft-mode following or a genetic-algorithm (GA) search, and test the stability with molecular dynamics.
 The phonons are computed by the atomate2 force-field `PhononMaker` (phonopy), and VibroML analyses the stored force constants.
 Install the optional extra together with the forcefield of your choice:
 
@@ -379,6 +379,60 @@ for iteration in doc.iterations:
             candidate.structure_class,
         )
 ```
+
+### MD stability
+
+`MDStabilityMaker` runs the MD protocol of the VibroML command line (`--method md_stability`) with a forcefield and gives a stability verdict.
+The structure is repeated into a supercell with Maxwell-Boltzmann velocities at 10 K, and three stages with a time step of 1 fs follow:
+
+1. NVT heating with a Berendsen thermostat from 1 K to `temperature` over 70 % of the stage,
+2. NPT equilibration,
+3. NPT production.
+
+The NPT stages use the ASE NPT dynamics (Nosé-Hoover thermostat with 50 fs, Parrinello-Rahman barostat with `pfactor` 75 fs<sup>2</sup>).
+`equilibration_fraction` of the total `time` is used for equilibration, split equally between the NVT and NPT stages.
+
+```python
+from atomate2.forcefields.flows.vibroml import MDStabilityMaker
+
+md_flow = MDStabilityMaker(
+    force_field_name="MACE_MP_0",
+    calculator_kwargs={"model": "medium-omat-0"},
+    supercell_matrix=(3, 3, 3),
+    temperature=300.0,
+    pressure=0.0,
+    time=10.0,
+    equilibration_fraction=0.2,
+    seed=1,
+).make(structure)
+```
+
+The parameters and defaults are
+
+- `supercell_matrix`: diagonal of the supercell matrix (default `(2, 2, 2)`),
+- `temperature` in K (300) and `pressure` in GPa (0),
+- `time`: total simulated time in ps (10),
+- `equilibration_fraction` (0.2),
+- `slab`: 2D slab, with no barostat along the third lattice vector (`False`),
+- `rmsd_threshold` (1.0 Å), `volume_threshold` (6.0 %) and `rdf_threshold` (0.5) of the criteria below,
+- `seed`: seed of the initial velocities.
+
+The structure should be relaxed with the same forcefield.
+The output is an `MDStabilityDoc`.
+`verdict` is `STABLE` or `UNSTABLE` and `confidence` is `HIGH`, `MODERATE` or `LOW`, from four criteria stored in `criteria`:
+
+- `rmsd_stable`: the mean RMSD from the initial supercell is below `rmsd_threshold` and does not increase,
+- `volume_stable`: the largest volume fluctuation is below `volume_threshold`,
+- `rdf_stable`: the radial distribution function of the averaged structure correlates with that of the initial structure above `rdf_threshold`,
+- `symmetry_stable`: the averaged structure keeps the space group of the initial structure at some tolerance between 0.01 and 1 Å.
+
+`reasoning` has one line per criterion, and the metrics behind them are stored as `rmsd_mean`, `volume_max_change`, `rdf_correlation`, `symmetry_sweep` and the energy statistics `energy_mean`, `energy_std` and `energy_drift`.
+The averaged structure of the production run is `averaged_structure`, which is stored in the `"data"` store of the `JobStore`.
+
+The verdict of a small cell or a short run can be borderline, in particular for the RDF and symmetry criteria.
+For production use, supercells of a few hundred atoms and a time of at least 10 ps are recommended.
+
+For a 2D slab, `MDStabilityMaker(slab=True, supercell_matrix=(3, 3, 1), ...)` applies no barostat along the vacuum axis.
 
 ### Custom calculators
 

@@ -782,6 +782,11 @@ flow = SoftModeFollowingMaker(slab=True).make(slab_structure)
 VASP relaxations cannot keep the vacuum axis fixed through a mask as the force-field relaxations do.
 The relaxation of the distorted structures (`relax_maker`) and of the initial structure (`bulk_relax_maker` of the phonon maker) must be set up by the user, for example with constraints that keep the vacuum axis fixed.
 
+#### MD stability
+
+The molecular-dynamics stability analysis of VibroML is available only with force fields, because it uses the ASE MD protocol.
+See {ref}`VibroML workflows with forcefields <vibroml-forcefields>`.
+
 #### Citation
 
 If you use these workflows, please cite VibroML:

@@ -23,9 +23,10 @@ class SoftModeFollowingMaker(BaseSoftModeFollowingMaker):
     :obj:`~atomate2.vasp.flows.phonons.PhononMaker`) and stores the force
     constants.
 
-    For 2D slabs, VASP cannot keep the vacuum axis fixed during relaxation
-    through a mask as the force-field relaxer does; an appropriate ISIF or
-    constraint setup must be provided in ``relax_maker``.
+    The MD stability workflow of VibroML is available only with force fields,
+    because it uses the ASE MD protocol. For 2D slabs, VASP cannot keep the vacuum
+    axis fixed during relaxation through a mask as the force-field relaxer does;
+    an appropriate ISIF or constraint setup must be provided in ``relax_maker``.
 
     Parameters
     ----------
@@ -52,9 +53,9 @@ class GASoftModeMaker(BaseGASoftModeMaker):
     """
     Genetic-algorithm search along soft modes with VASP.
 
-    See :obj:`.BaseGASoftModeMaker` for the procedure and parameters. The 2D-slab
-    relaxation mask is not available with VASP (see
-    :obj:`.SoftModeFollowingMaker`).
+    See :obj:`.BaseGASoftModeMaker` for the procedure and parameters. The MD
+    stability workflow and the 2D-slab relaxation mask are not available with VASP
+    (see :obj:`.SoftModeFollowingMaker`).
 
     Parameters
     ----------
