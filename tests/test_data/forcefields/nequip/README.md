@@ -1,7 +1,8 @@
 `sr_ti_o3.nequip.zip` is a small NequIP model for SrTiO3. It is only for the tests and has no physical
-meaning. It was trained on 40 distorted cells of SrTiO3 with springs between neighbors, with nequip
-0.19.3 and torch 2.16.0. A compiled NequIP model only works on the type of machine that compiled it.
-So the tests compile this package, see `compile_nequip` in `tests/conftest.py`.
+meaning. Its data are 40 distorted cells of SrTiO3 (32 for training, 8 for validation) with energies
+from springs between neighbors. It was trained with nequip 0.19.3 and torch 2.16.0. A compiled NequIP
+model only works on the type of machine that compiled it. So the tests compile this package, see
+`compile_nequip` in `tests/conftest.py`.
 
 To make it again, run in this folder:
 

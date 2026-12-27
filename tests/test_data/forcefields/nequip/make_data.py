@@ -23,6 +23,7 @@ for _ in range(40):
     pair_forces = (pull / distances)[:, None] * vectors
     forces = np.zeros((5, 3))
     np.add.at(forces, i, pair_forces)
+    # neighbor_list has every pair twice, so energy and stress get a factor of 1/2
     energy = -40 + 0.25 * np.sum(pull * (distances - length))
     stress = 0.5 * vectors.T @ pair_forces / atoms.get_volume()
     atoms.calc = SinglePointCalculator(

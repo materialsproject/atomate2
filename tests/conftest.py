@@ -34,8 +34,8 @@ def compile_nequip(test_dir, tmp_path_factory):
         package = test_dir / "forcefields" / "nequip" / "sr_ti_o3.nequip.zip"
         compiled = tmp_path_factory.mktemp("nequip") / f"{target}.nequip.pt2"
         options = ["--mode", "aotinductor", "--device", "cpu", "--target", target]
-        command = [shutil.which("nequip-compile"), package, compiled, *options]
-        subprocess.run(command, check=True)
+        command = [sys.executable, "-m", "nequip.scripts.compile"]
+        subprocess.run([*command, package, compiled, *options], check=True)
         return compiled
 
     return _compile

@@ -126,7 +126,7 @@ strict-forcefields-generic = [
 ]
 strict-forcefields-torch-limited = [
     "matgl==4.0.3",
-    "nequip==0.19.3", # requires numpy<2 because of matscipy
+    "nequip==0.19.3",
 ]
 
 strict-forcefields-e3nn-limited = [
