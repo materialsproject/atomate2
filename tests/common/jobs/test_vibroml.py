@@ -134,3 +134,41 @@ def test_analysis_on_the_unit_cell_of_the_calculation(clean_dir):
     assert len(result.structure) == 4
     assert result.q_mesh == [4, 4, 4]
     assert result.is_dynamically_stable
+
+
+@pytest.mark.parametrize(
+    ("update", "message"),
+    [
+        ({"supercell_matrix": None}, "no supercell_matrix"),
+        ({"supercell_matrix": [[1, 0], [0, 1]]}, r"shape \(2, 2\), not \(3, 3\)"),
+        ({"supercell_matrix": np.zeros((3, 3)).tolist()}, "singular"),
+        ({"primitive_matrix": None}, "no primitive_matrix"),
+        (
+            {"force_constants": ForceConstants(np.zeros((1, 2, 3, 3)).tolist())},
+            "do not match the supercell of 64 atoms",
+        ),
+    ],
+)
+def test_malformed_phonon_document(unstable_doc, update, message):
+    with pytest.raises(ValueError, match=message):
+        get_phonopy_from_phonon_doc(unstable_doc.model_copy(update=update))
+
+
+def test_primitive_matrix_not_needed_for_the_unit_cell(unstable_doc):
+    doc = unstable_doc.model_copy(update={"primitive_matrix": None})
+    phonon = get_phonopy_from_phonon_doc(doc, unit_cell_as_primitive=True)
+    assert len(phonon.primitive) == 1
+
+
+def test_stability_document_with_missing_values():
+    structure = Structure(Lattice.cubic(2.40), ["Cu"], [[0, 0, 0]])
+    empty = PhononStabilityDoc.from_vibroml(
+        structure, {"metrics": {}, "special_points": {}}, threshold=-0.1, slab=False
+    )
+    assert empty.is_dynamically_stable is None
+    assert empty.min_frequency_special_points is None
+    assert empty.soft_modes == []
+    partial = PhononStabilityDoc.from_vibroml(
+        structure, {"metrics": {"omega_min": -0.5}}, threshold=-0.1, slab=False
+    )
+    assert partial.is_dynamically_stable is False

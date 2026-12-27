@@ -648,7 +648,11 @@ stability = analyze_phonon_stability(phonon_flow.output, threshold=-0.1)
 flow = Flow([phonon_flow, stability])
 ```
 
+For force-field phonon workflows, see {ref}`VibroML workflows with forcefields <vibroml-forcefields>`.
+
 The arguments are `threshold` (THz), `q_mesh` (default: VibroML's adaptive mesh) and `slab` (2D slab with vacuum along the third lattice vector: 2D q-mesh and band path).
+
+`is_dynamically_stable` is a harmonic criterion. It is `True` if no frequency is below `threshold` on the sampled q-mesh (`q_mesh`) and at the high-symmetry points. Instabilities between the sampled q-points and anharmonic effects are not necessarily captured.
 
 #### Outputs
 

@@ -110,12 +110,12 @@ class PhononStabilityDoc(StructureMetadata):
         vibroml_version: str | None = None,
     ) -> Self:
         """Build the document from the output of ``vibroml.api.analyze_stability``."""
-        metrics = analysis["metrics"]
+        metrics = analysis.get("metrics") or {}
         special = {
             label: SpecialPointFrequencies(
                 q_point=v["q_point"], frequencies=v["frequencies_thz"]
             )
-            for label, v in analysis["special_points"].items()
+            for label, v in (analysis.get("special_points") or {}).items()
         }
 
         def soft_mode(m: dict[str, Any]) -> SoftMode:
@@ -129,23 +129,26 @@ class PhononStabilityDoc(StructureMetadata):
                 supercell=list(m["supercell"]),
             )
 
-        min_special = min(min(v.frequencies) for v in special.values())
+        lowest = [min(v.frequencies) for v in special.values() if v.frequencies]
+        min_special = min(lowest) if lowest else None
+        # stable if no available minimum is below the threshold; None if none is
+        checked = [f for f in (metrics.get("omega_min"), min_special) if f is not None]
+        is_stable = all(f >= threshold for f in checked) if checked else None
+        q_mesh = metrics.get("q_mesh")
         return cls.from_structure(
             meta_structure=structure,
             structure=structure,
-            is_dynamically_stable=bool(
-                metrics["omega_min"] >= threshold and min_special >= threshold
-            ),
+            is_dynamically_stable=is_stable,
             threshold=threshold,
             slab=slab,
-            q_mesh=list(metrics["q_mesh"]),
-            soft_fraction=metrics["soft_frac"],
-            i_curv=metrics["i_curv"],
-            omega_inst=metrics["omega_inst"],
-            min_frequency=metrics["omega_min"],
+            q_mesh=None if q_mesh is None else list(q_mesh),
+            soft_fraction=metrics.get("soft_frac"),
+            i_curv=metrics.get("i_curv"),
+            omega_inst=metrics.get("omega_inst"),
+            min_frequency=metrics.get("omega_min"),
             min_frequency_special_points=min_special,
             special_points=special,
-            soft_modes=[soft_mode(m) for m in analysis["soft_modes"]],
-            soft_bands=[soft_mode(m) for m in analysis["soft_bands"]],
+            soft_modes=[soft_mode(m) for m in analysis.get("soft_modes") or []],
+            soft_bands=[soft_mode(m) for m in analysis.get("soft_bands") or []],
             vibroml_version=vibroml_version,
         )
