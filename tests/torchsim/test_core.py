@@ -411,8 +411,8 @@ def test_pick_model_metatomic() -> None:
 
 
 @pytest.mark.skipif(_SKIP_NEQUIP, reason="nequip is not installed.")
-def test_pick_model_nequip(test_dir) -> None:
-    path = f"{test_dir}/forcefields/nequip/nequip_ff_sr_ti_o3.nequip.pth"
+def test_pick_model_nequip(compile_nequip) -> None:
+    path = compile_nequip("batch")
     pick_model(TorchSimModelType.NEQUIPFRAMEWORK, model_path=path)
 
 

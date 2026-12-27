@@ -62,19 +62,17 @@ def test_phonon_maker_initialization_with_all_mlff(
     si_structure: Structure,
     test_dir: Path,
     get_deepmd_pretrained_model_path: Path,
+    compile_nequip,
 ):
     """Test PhononMaker can be initialized with all MLFF static and relax makers."""
 
-    chk_pt_dir = test_dir / "forcefields"
-
     calc_kwargs = {
-        MLFF.Nequip: {
-            "compile_path": f"{chk_pt_dir}/nequip/nequip_ff_sr_ti_o3.nequip.pth"
-        },
         MLFF.NEP: {"model_filename": f"{test_dir}/forcefields/nep/nep.txt"},
         MLFF.DeepMD: {"model": get_deepmd_pretrained_model_path},
         MLFF.UPET: {"model": "pet-mad-xs"},
     }.get(mlff, {})
+    if mlff == MLFF.Nequip:
+        calc_kwargs = {"compile_path": compile_nequip("ase")}
     static_maker = ForceFieldStaticMaker(
         name=f"{mlff} static",
         force_field_name=str(mlff),

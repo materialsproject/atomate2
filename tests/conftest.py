@@ -1,8 +1,10 @@
 import logging
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+from functools import cache
 from pathlib import Path
 from unittest import mock
 
@@ -21,6 +23,22 @@ def test_dir():
     module_dir = Path(__file__).resolve().parent
     test_dir = module_dir / "test_data"
     return test_dir.resolve()
+
+
+@pytest.fixture(scope="session")
+def compile_nequip(test_dir, tmp_path_factory):
+    """Compile the NequIP test model for "ase" or "batch" (torch-sim), once each."""
+
+    @cache
+    def _compile(target):
+        package = test_dir / "forcefields" / "nequip" / "sr_ti_o3.nequip.zip"
+        compiled = tmp_path_factory.mktemp("nequip") / f"{target}.nequip.pt2"
+        options = ["--mode", "aotinductor", "--device", "cpu", "--target", target]
+        command = [shutil.which("nequip-compile"), package, compiled, *options]
+        subprocess.run(command, check=True)
+        return compiled
+
+    return _compile
 
 
 @pytest.fixture(scope="session")
