@@ -545,6 +545,12 @@ First, a tight relaxation is performed. Subsequently, several optimizations at d
 volumes are performed. At each of the volumes, an additional phonon run is performed as well.
 Afterwards, equation of state fits are performed with phonopy.
 
+```{note}
+Breaking change: earlier atomate2 versions gave wrong results for phonon makers with `phonon_doc_schema="emmet"` and more than one atom in the primitive cell.
+They mixed the energy per atom, the thermal properties per primitive cell, and the volume per formula unit.
+All quantities are now per formula unit. For such runs, repeat `calc_thermo_data` with the stored phonon documents, and then `analyze_free_energy`.
+```
+
 The following script allows you to start the default workflow for VASP with some adjusted parameters:
 ```python
 from atomate2.vasp.flows.qha import QhaMaker

@@ -2,10 +2,11 @@ from copy import deepcopy
 from itertools import product
 from pathlib import Path
 
+import numpy as np
 import pytest
 from jobflow import run_locally
 from numpy.testing import assert_allclose
-from pymatgen.core.structure import Structure
+from pymatgen.core import Lattice, Structure
 
 from atomate2.common.schemas.qha import PhononQHADoc
 from atomate2.forcefields.flows.phonons import PhononMaker
@@ -145,6 +146,31 @@ def test_qha_dir_manual_supercell(clean_dir, si_structure: Structure, tmp_path: 
     ph_bs_dos_doc = responses[flow[-1].uuid][1].output
     assert isinstance(ph_bs_dos_doc, PhononQHADoc)
     assert_allclose(ph_bs_dos_doc.supercell_matrix, matrix)
+
+
+@pytest.mark.parametrize("schema", ["atomate2", "emmet"])
+def test_qha_emt(clean_dir, schema):
+    """Both kinds of phonon documents give the same QHA results, with EMT forces."""
+    # Cu3Au with 2 formula units in the unit cell and 1 in the primitive cell
+    structure = Structure.from_spacegroup(
+        "Pm-3m", Lattice.cubic(3.74), ["Au", "Cu"], [[0, 0, 0], [0, 0.5, 0.5]]
+    ) * [1, 1, 2]
+    maker = ForceFieldQhaMaker.from_force_field_name(
+        {"@module": "ase.calculators.emt", "@callable": "EMT"},
+        number_of_frames=4,
+        linear_strain=(-0.02, 0.02),
+        t_max=300,
+    )
+    maker.phonon_maker.phonon_doc_schema = schema
+    flow = maker.make(structure, supercell_matrix=(np.eye(3) * 2).tolist())
+    responses = run_locally(flow, create_folders=True, ensure_success=True)
+
+    doc = responses[flow[-1].uuid][1].output
+    assert doc.formula_units == 2
+    # in eV/A^3, this is 145 GPa
+    assert doc.bulk_modulus == pytest.approx(0.906, abs=0.002)
+    # volume in A^3 per formula unit at 300 K
+    assert doc.volume_temperature[-1] == pytest.approx(51.92, abs=0.1)
 
 
 _MLFFS_TO_TEST = [mlff for mlff in ("CHGNet", "M3GNet") if mlff_is_installed(mlff)]
