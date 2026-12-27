@@ -618,6 +618,136 @@ To make the `MPGGAEosMaker` and `MPMetaGGAEosMaker` more tractable for high-thro
 
 This choice is justified by Fig. S12 of the supplemantary information of Latimer *et al.*, which shows that all fitted EOS parameters (equilibrium energy $E_0$, equilibrium volume $V_0$, bulk modulus $B_0$, and bulk modulus pressure derivative $B_1$) do not deviate by more than 1.5%, and typically by less than 0.1%, from well-converged values when KPPRA = 3,000.
 
+### VibroML: dynamical stability and soft-mode following
+
+[VibroML](https://github.com/rogeriog/VibroML) analyses the dynamical stability of a structure from its harmonic phonons and
+removes imaginary modes by following them. The phonons themselves are computed by the atomate2 phonon workflow
+(phonopy); VibroML analyses the stored force constants.
+
+The workflows are installed with the optional extra:
+
+```bash
+pip install 'atomate2[vibroml]'
+```
+
+This installs `vibroml>=0.2.1` together with the dependencies of the phonon and ASE workflows.
+
+#### Soft-mode following
+
+`SoftModeFollowingMaker` repeats the following steps:
+
+1. Compute the phonons of the current structure (`PhononMaker`, which also relaxes the structure by default).
+2. Analyse the stability: soft fraction, integrated curvature and instability frequency on a q-mesh, and the frequencies at the high-symmetry points. Modes below `threshold` (default -0.1 THz) are soft. As in VibroML, the analysis uses the unit cell of the phonon calculation (the structure given), not the primitive cell found by phonopy, so the q-mesh, the high-symmetry points and the supercells of the distortions refer to that cell.
+3. Displace the structure along the softest modes (at most `max_soft_modes`, default 2), along +u and -u for each amplitude in `amplitudes` (default 0.1 and 0.3 Å), in supercells commensurate with the q-point (at most `max_atoms`, default 200 atoms).
+4. Relax the distorted structures and the undistorted reference with `relax_maker` (`TightRelaxMaker` by default).
+5. Continue from the distortion with the lowest energy, if it lowers the energy per atom by more than `energy_tolerance` (default 1e-3 eV/atom). As in VibroML, the relaxed distortion is reduced to its standard primitive cell before the next iteration.
+
+The flow stops when the structure is dynamically stable, when no distortion lowers the energy, when the analysis finds no soft mode at the high-symmetry points, or after `max_iterations` distortion steps (default 3).
+
+```python
+from atomate2.vasp.flows.vibroml import SoftModeFollowingMaker
+from pymatgen.core.structure import Structure
+
+structure = Structure(
+    lattice=[[0, 2.13, 2.13], [2.13, 0, 2.13], [2.13, 2.13, 0]],
+    species=["Mg", "O"],
+    coords=[[0, 0, 0], [0.5, 0.5, 0.5]],
+)
+
+flow = SoftModeFollowingMaker().make(structure)
+```
+
+The default `phonon_maker` is a VASP `PhononMaker` with `store_force_constants=True`, which the analysis requires.
+If a custom `phonon_maker` is given, it must also store the force constants.
+Relaxed distortions are excluded if they have steric clashes or an incoherent bond network, or if their energy is more than `max_energy_drop` (default 0.5 eV/atom) below the reference, which indicates decomposition.
+The relaxation settings (for example the input set of `relax_maker`) must be consistent with those of the phonon maker, because the energies of distorted structures are compared with the energy of the relaxed reference.
+
+#### Relation to the VibroML command line
+
+- `SoftModeFollowingMaker` follows each soft mode with fixed displacement amplitudes along +u and -u, without the cell scaling and mode mixing of the grid search of `--method traditional`. It needs fewer relaxations, but it can stop in a different minimum than the grid search.
+- atomate2 computes the phonons with phonopy, so the results correspond to VibroML run with its phonopy backend. With small supercells, the stability metrics on the q-mesh, and the stability of borderline structures, can differ from those of VibroML's default ASE finite differences; the frequencies at the q-points commensurate with the supercell agree. Converged supercells (the `min_length` of the phonon maker) remove the difference.
+
+#### Starting from an existing phonon calculation
+
+The maker can start from the output of an existing atomate2 phonon workflow, which saves the phonon calculation of the first iteration.
+The phonon workflow must store the force constants, and its structure must be relaxed with the settings of the `phonon_maker` of the VibroML maker.
+
+```python
+from atomate2.vasp.flows.phonons import PhononMaker
+from atomate2.vasp.flows.vibroml import SoftModeFollowingMaker
+from jobflow import Flow
+
+phonon_flow = PhononMaker(min_length=15.0, store_force_constants=True).make(structure)
+
+vibroml_flow = SoftModeFollowingMaker().make_from_phonon_doc(phonon_flow.output)
+
+flow = Flow([phonon_flow, vibroml_flow])
+```
+
+Only the first iteration uses the given phonon document. Later iterations compute the phonons of the distorted structures with the `phonon_maker` of the maker.
+
+#### Stability analysis of an existing phonon calculation
+
+`analyze_phonon_stability` is a job that analyses the stability of any phonon calculation that stored its force constants, without any soft-mode following.
+It also accepts the output of the force-field phonon workflows.
+
+```python
+from atomate2.common.jobs.vibroml import analyze_phonon_stability
+from atomate2.vasp.flows.phonons import PhononMaker
+from jobflow import Flow
+
+phonon_flow = PhononMaker(min_length=15.0, store_force_constants=True).make(structure)
+stability = analyze_phonon_stability(phonon_flow.output, threshold=-0.1)
+
+flow = Flow([phonon_flow, stability])
+```
+
+For force-field phonon workflows, see {ref}`VibroML workflows with forcefields <vibroml-forcefields>`.
+
+The arguments are `threshold` (THz), `q_mesh` (default: VibroML's adaptive mesh) and `slab` (2D slab with vacuum along the third lattice vector: 2D q-mesh and band path).
+
+`is_dynamically_stable` is a harmonic criterion. It is `True` if no frequency is below `threshold` on the sampled q-mesh (`q_mesh`) and at the high-symmetry points. Instabilities between the sampled q-points and anharmonic effects are not necessarily captured.
+
+#### Outputs
+
+The output of `analyze_phonon_stability` is a `PhononStabilityDoc` with the fields
+
+- `is_dynamically_stable`: no frequency on the q-mesh or at the high-symmetry points below `threshold`,
+- `soft_fraction`, `i_curv` and `omega_inst`: fraction of imaginary modes on the q-mesh, integrated curvature of the imaginary branches and the instability frequency,
+- `min_frequency` and `min_frequency_special_points`: lowest frequency (THz) on the q-mesh and at the high-symmetry points,
+- `special_points`: frequencies at each high-symmetry point,
+- `soft_modes`: the softest mode of each high-symmetry point below the threshold (`label`, `q_point`, `frequency`, `supercell`, `eigenvector`),
+- `soft_bands`: all modes below the threshold at the high-symmetry points.
+
+The output of the soft-mode following flows is a `SoftModeFollowingDoc` with the fields
+
+- `structure` and `initial_structure`: final and input structure,
+- `is_dynamically_stable`: stability of the final structure,
+- `stop_reason`: `stable`, `no_lower_energy_distortion`, `no_candidates` or `max_iterations`,
+- `energy_change_per_atom`: energy of the final structure relative to the relaxed input structure (eV/atom),
+- `iterations`: one `SoftModeIteration` per phonon analysis, with the analysed `structure`, its `soft_modes`, the relaxed `candidates` and the index `selected_candidate` of the one followed,
+- `final_stability`: the `PhononStabilityDoc` of the final structure.
+
+Each candidate (`SoftModeCandidate`) has its `label`, `q_point`, `amplitude` (negative for -u), `supercell`, `energy_per_atom`, `energy_change` (relative to the relaxed reference), `status` (`lower`, `not_lower`, `excluded` or `failed`), `exclusion_reason` and `structure_class`.
+
+If the flow is run with `run_locally`, the final document comes from a chain of replaced jobs and is obtained by resolving the flow output against the store.
+The `JobStore` needs a `"data"` additional store.
+
+```python
+from jobflow import JobStore, run_locally
+from maggma.stores import MemoryStore
+
+store = JobStore(MemoryStore(), additional_stores={"data": MemoryStore()})
+run_locally(flow, store=store, create_folders=True, ensure_success=True)
+doc = flow.output.resolve(store)
+print(doc.stop_reason, doc.energy_change_per_atom)
+```
+
+#### Citation
+
+If you use these workflows, please cite VibroML:
+R. A. Gouvêa and G.-M. Rignanese, *VibroML: an automated toolkit for high-throughput vibrational analysis and dynamic instability remediation of crystalline materials using machine-learned potentials*, [arXiv:2604.27685](https://arxiv.org/abs/2604.27685) (2026).
+
 ### LOBSTER
 
 Perform bonding analysis with [LOBSTER](http://cohp.de/) and [LobsterPy](https://github.com/jageo/lobsterpy)

@@ -230,3 +230,137 @@ This makes each force call 30 to 100 times slower for orders 1 and 3.
 
 Before using a new forcefield for phonons, compute the forces in the undisplaced supercell of a relaxed symmetric structure.
 If they are not close to zero, use the symmetrization of the model if it has one, or a model that is equivariant.
+
+(vibroml-forcefields)=
+
+## VibroML workflows with forcefields
+
+[VibroML](https://github.com/rogeriog/VibroML) workflows analyse the dynamical stability of a structure and remove its imaginary modes by soft-mode following.
+The phonons are computed by the atomate2 force-field `PhononMaker` (phonopy), and VibroML analyses the stored force constants.
+Install the optional extra together with the forcefield of your choice:
+
+```bash
+pip install 'atomate2[vibroml]'
+```
+
+The procedure, the parameters and the outputs of the soft-mode following workflow are described in the section "VibroML: dynamical stability and soft-mode following" of the [VASP documentation](vasp.md); the maker class is the same, with the same parameters.
+Here only the force-field constructor and the force-field-specific features are described.
+
+### Phonon stability analysis
+
+`analyze_phonon_stability` analyses the force constants of a force-field phonon calculation (the force-field `PhononMaker` stores them by default):
+
+```python
+from atomate2.common.jobs.vibroml import analyze_phonon_stability
+from atomate2.forcefields.flows.phonons import PhononMaker
+from jobflow import Flow
+from pymatgen.core.structure import Structure
+
+structure = Structure(
+    lattice=[[0, 2.13, 2.13], [2.13, 0, 2.13], [2.13, 2.13, 0]],
+    species=["Mg", "O"],
+    coords=[[0, 0, 0], [0.5, 0.5, 0.5]],
+)
+
+phonon_flow = PhononMaker.from_force_field_name(
+    "MACE_MP_0", calculator_kwargs={"model": "medium-omat-0"}
+).make(structure)
+stability = analyze_phonon_stability(phonon_flow.output, threshold=-0.1)
+flow = Flow([phonon_flow, stability])
+```
+
+The arguments, the output (`PhononStabilityDoc`) and the scope of the stability criterion are described in the VibroML section of the [VASP documentation](vasp.md).
+
+### Soft-mode following
+
+`SoftModeFollowingMaker.from_force_field_name` creates the maker with the same forcefield for the phonons and for the relaxations of the distorted structures.
+
+```python
+from atomate2.forcefields.flows.vibroml import SoftModeFollowingMaker
+from pymatgen.core.structure import Structure
+
+structure = Structure(
+    lattice=[[0, 2.13, 2.13], [2.13, 0, 2.13], [2.13, 2.13, 0]],
+    species=["Mg", "O"],
+    coords=[[0, 0, 0], [0.5, 0.5, 0.5]],
+)
+
+maker = SoftModeFollowingMaker.from_force_field_name(
+    "MACE_MP_0",
+    calculator_kwargs={"model": "medium-omat-0"},
+    max_iterations=3,
+)
+flow = maker.make(structure)
+```
+
+The arguments of `from_force_field_name` are
+
+- `force_field_name` and `calculator_kwargs`: as for any forcefield job,
+- `relax_kwargs`: keyword arguments of the ASE relaxer of the distorted structures (default `{"fmax": 1e-3}`),
+- `phonon_kwargs`: additional arguments of the force-field `PhononMaker`, for example `{"min_length": 15.0}`,
+- any other keyword argument of the maker (`threshold`, `amplitudes`, `max_soft_modes`, `max_iterations`, `max_atoms`, `energy_tolerance`, `max_energy_drop`).
+
+The phonon maker relaxes each structure before computing its phonons, so the input structure does not need to be relaxed.
+The distorted structures are relaxed with BFGS, with up to 2000 steps, because the energy surface along a soft mode is flat and FIRE often stops before reaching the minimum.
+
+To start from an existing force-field phonon calculation (which stores the force constants by default), use `make_from_phonon_doc`:
+
+```python
+from atomate2.forcefields.flows.phonons import PhononMaker
+from jobflow import Flow
+
+phonon_flow = PhononMaker.from_force_field_name(
+    "MACE_MP_0", calculator_kwargs={"model": "medium-omat-0"}
+).make(structure)
+flow = Flow([phonon_flow, maker.make_from_phonon_doc(phonon_flow.output)])
+```
+
+The same forcefield and settings must be used for the phonon calculation and the maker, because the energies of the distorted structures are compared with the relaxed reference.
+
+### Reading the results
+
+The output of the soft-mode following flow is a `SoftModeFollowingDoc`.
+
+- `stop_reason` is `stable`, `no_lower_energy_distortion`, `no_candidates` or `max_iterations`.
+- `is_dynamically_stable` and `final_stability` give the stability of the final structure.
+- `energy_change_per_atom` is the energy of the final structure relative to the relaxed input structure, in eV/atom.
+- `iterations[i].candidates` lists the relaxed distortions of iteration `i`, each with `energy_change`, `status` and `structure_class`; `iterations[i].selected_candidate` is the index of the candidate followed.
+
+If a flow is run locally, the final document is obtained by resolving the output of the flow against the store; the `JobStore` needs a `"data"` additional store:
+
+```python
+from jobflow import JobStore, run_locally
+from maggma.stores import MemoryStore
+
+store = JobStore(MemoryStore(), additional_stores={"data": MemoryStore()})
+run_locally(flow, store=store, create_folders=True, ensure_success=True)
+doc = flow.output.resolve(store)
+
+print(doc.stop_reason, doc.is_dynamically_stable, doc.energy_change_per_atom)
+for iteration in doc.iterations:
+    for candidate in iteration.candidates:
+        print(
+            iteration.iteration,
+            candidate.label,
+            candidate.energy_change,
+            candidate.structure_class,
+        )
+```
+
+### Custom calculators
+
+`force_field_name` also accepts a dictionary that gives the location of any ASE calculator, as in [Using custom calculators](#custom-calculators).
+The tests of these workflows use ASE's EMT in this way:
+
+```python
+EMT = {"@module": "ase.calculators.emt", "@callable": "EMT"}
+
+maker = SoftModeFollowingMaker.from_force_field_name(
+    EMT, phonon_kwargs={"min_length": 8.0}
+)
+```
+
+### Citation
+
+If you use these workflows, please cite VibroML:
+R. A. Gouvêa and G.-M. Rignanese, *VibroML: an automated toolkit for high-throughput vibrational analysis and dynamic instability remediation of crystalline materials using machine-learned potentials*, [arXiv:2604.27685](https://arxiv.org/abs/2604.27685) (2026).
