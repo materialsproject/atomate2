@@ -618,6 +618,54 @@ To make the `MPGGAEosMaker` and `MPMetaGGAEosMaker` more tractable for high-thro
 
 This choice is justified by Fig. S12 of the supplemantary information of Latimer *et al.*, which shows that all fitted EOS parameters (equilibrium energy $E_0$, equilibrium volume $V_0$, bulk modulus $B_0$, and bulk modulus pressure derivative $B_1$) do not deviate by more than 1.5%, and typically by less than 0.1%, from well-converged values when KPPRA = 3,000.
 
+### VibroML: dynamical stability analysis
+
+[VibroML](https://github.com/rogeriog/VibroML) analyses the dynamical stability of a structure from its harmonic phonons.
+The phonons themselves are computed by the atomate2 phonon workflow
+(phonopy); VibroML analyses the stored force constants.
+
+VibroML is installed with the optional extra:
+
+```bash
+pip install 'atomate2[vibroml]'
+```
+
+This installs `vibroml>=0.2.1` together with the dependencies of the phonon workflows.
+
+#### Stability analysis of an existing phonon calculation
+
+`analyze_phonon_stability` is a job that analyses the stability of any phonon calculation that stored its force constants (VASP or force-field phonon workflows).
+As in VibroML, it analyses the unit cell of the phonon calculation (the structure given), not the primitive cell found by phonopy, so the q-mesh and the high-symmetry points refer to that cell.
+
+```python
+from atomate2.common.jobs.vibroml import analyze_phonon_stability
+from atomate2.vasp.flows.phonons import PhononMaker
+from jobflow import Flow
+
+phonon_flow = PhononMaker(min_length=15.0, store_force_constants=True).make(structure)
+stability = analyze_phonon_stability(phonon_flow.output, threshold=-0.1)
+
+flow = Flow([phonon_flow, stability])
+```
+
+The arguments are `threshold` (THz), `q_mesh` (default: VibroML's adaptive mesh) and `slab` (2D slab with vacuum along the third lattice vector: 2D q-mesh and band path).
+
+#### Outputs
+
+The output of `analyze_phonon_stability` is a `PhononStabilityDoc` with the fields
+
+- `is_dynamically_stable`: no frequency on the q-mesh or at the high-symmetry points below `threshold`,
+- `soft_fraction`, `i_curv` and `omega_inst`: fraction of imaginary modes on the q-mesh, integrated curvature of the imaginary branches and the instability frequency,
+- `min_frequency` and `min_frequency_special_points`: lowest frequency (THz) on the q-mesh and at the high-symmetry points,
+- `special_points`: frequencies at each high-symmetry point,
+- `soft_modes`: the softest mode of each high-symmetry point below the threshold (`label`, `q_point`, `frequency`, `supercell`, `eigenvector`),
+- `soft_bands`: all modes below the threshold at the high-symmetry points.
+
+#### Citation
+
+If you use this analysis, please cite VibroML:
+R. A. Gouvêa and G.-M. Rignanese, *VibroML: an automated toolkit for high-throughput vibrational analysis and dynamic instability remediation of crystalline materials using machine-learned potentials*, [arXiv:2604.27685](https://arxiv.org/abs/2604.27685) (2026).
+
 ### LOBSTER
 
 Perform bonding analysis with [LOBSTER](http://cohp.de/) and [LobsterPy](https://github.com/jageo/lobsterpy)
