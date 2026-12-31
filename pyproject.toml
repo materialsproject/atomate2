@@ -136,7 +136,7 @@ strict-forcefields-upet = [
 strict-forcefields-torch-limited = [
     "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "matgl==4.0.3",
-    "nequip==0.19.2", # requires numpy<2 because of matscipy
+    "nequip==0.19.3",
 ]
 
 strict-forcefields-e3nn-limited = [

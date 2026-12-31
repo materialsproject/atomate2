@@ -47,7 +47,7 @@ def test_maker_initialization(mlff):
 
 # MACE-Field needs the path of its model file
 _mlffs_for_test = set(INSTALLED_MLFF).difference(
-    map(MLFF, ("Forcefield", "Allegro", "M3GNet", "MACE", "Nequip", "MACE_FIELD"))
+    map(MLFF, ("Forcefield", "Allegro", "M3GNet", "MACE", "MACE_FIELD"))
 )
 _md_test_params = sorted(product(_mlffs_for_test, [True, False]), key=str)
 
@@ -62,6 +62,7 @@ def test_ml_ff_md_maker(
     test_dir,
     clean_dir,
     get_deepmd_pretrained_model_path,
+    compile_nequip,
 ):
     if ff_name == MLFF.GAP and sys.version_info >= (3, 12):
         pytest.skip(
@@ -78,7 +79,7 @@ def test_ml_ff_md_maker(
         MLFF.MACE_MP_0B3: -5.403963088989258,
         MLFF.GAP: -5.391255755606209,
         MLFF.NEP: -3.966232215741286,
-        MLFF.Nequip: -8.84670181274414,
+        MLFF.Nequip: -7.98,
         MLFF.SevenNet: -5.394115447998047,
         MLFF.DeepMD: -744.6197365326168,
         MLFF.MATPES_PBE: -5.349,
@@ -110,12 +111,7 @@ def test_ml_ff_md_maker(
         }
         unit_cell_structure = al2_au_structure.copy()
     elif ff_name == MLFF.Nequip:
-        calculator_kwargs = {
-            "compile_path": test_dir
-            / "forcefields"
-            / "nequip"
-            / "nequip_ff_sr_ti_o3.nequip.pth"
-        }
+        calculator_kwargs = {"compile_path": compile_nequip("ase")}
         unit_cell_structure = sr_ti_o3_structure.copy()
     elif ff_name == MLFF.DeepMD:
         calculator_kwargs = {"model": get_deepmd_pretrained_model_path}

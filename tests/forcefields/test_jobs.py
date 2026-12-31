@@ -543,20 +543,14 @@ def test_nep_relax_maker(
     assert final_spg_num == 225
 
 
-@pytest.mark.skip(reason="Need recompiled Nequip model")
-def test_nequip_static_maker(sr_ti_o3_structure: Structure, test_dir: Path):
+@pytest.mark.skipif(not mlff_is_installed("Nequip"), reason="nequip is not installed.")
+def test_nequip_static_maker(sr_ti_o3_structure: Structure, compile_nequip):
 
     # generate job
-    # NOTE the test model is not trained on Si, so the energy is not accurate
     job = ForceFieldStaticMaker(
         force_field_name="Nequip",
         ionic_step_data=("structure", "energy"),
-        calculator_kwargs={
-            "compile_path": test_dir
-            / "forcefields"
-            / "nequip"
-            / "nequip_ff_sr_ti_o3.nequip.pth"
-        },
+        calculator_kwargs={"compile_path": compile_nequip("ase")},
     ).make(sr_ti_o3_structure)
 
     # run the flow or job and ensure that it finished running successfully
@@ -565,24 +559,24 @@ def test_nequip_static_maker(sr_ti_o3_structure: Structure, test_dir: Path):
     # validation the outputs of the job
     output1 = responses[job.uuid][1].output
     assert isinstance(output1, ForceFieldTaskDocument)
-    assert output1.output.energy == approx(-44.40017, rel=1e-4)
+    assert output1.output.energy == approx(-40.008375, rel=1e-5)
     assert output1.output.n_steps == 1
     assert output1.forcefield_version == get_imported_version("nequip")
 
 
-@pytest.mark.skip(reason="Need recompiled Nequip model")
+@pytest.mark.skipif(not mlff_is_installed("Nequip"), reason="nequip is not installed.")
 @pytest.mark.parametrize(
     ("relax_cell", "fix_symmetry"),
     [(True, False), (False, True)],
 )
 def test_nequip_relax_maker(
     sr_ti_o3_structure: Structure,
-    test_dir: Path,
+    compile_nequip,
     relax_cell: bool,
     fix_symmetry: bool,
 ):
     # translate one atom to ensure a small number of relaxation steps are taken
-    sr_ti_o3_structure.translate_sites(0, [0, 0, 0.2])
+    sr_ti_o3_structure.translate_sites(0, [0, 0, 0.1])
     # generate job
     job = ForceFieldRelaxMaker(
         force_field_name="Nequip",
@@ -590,12 +584,7 @@ def test_nequip_relax_maker(
         optimizer_kwargs={"optimizer": "BFGSLineSearch"},
         relax_cell=relax_cell,
         fix_symmetry=fix_symmetry,
-        calculator_kwargs={
-            "compile_path": test_dir
-            / "forcefields"
-            / "nequip"
-            / "nequip_ff_sr_ti_o3.nequip.pth"
-        },
+        calculator_kwargs={"compile_path": compile_nequip("ase")},
     ).make(sr_ti_o3_structure)
 
     # run the flow or job and ensure that it finished running successfully
@@ -605,16 +594,16 @@ def test_nequip_relax_maker(
     output1 = responses[job.uuid][1].output
     assert isinstance(output1, ForceFieldTaskDocument)
     if relax_cell:
-        assert output1.output.energy == approx(-44.407, rel=1e-3)
-        assert output1.output.n_steps == 5
+        assert output1.output.energy == approx(-40.009212, rel=1e-5)
+        assert output1.output.n_steps == 6
     else:
-        assert output1.output.energy == approx(-44.40015, rel=1e-4)
-        assert output1.output.n_steps == 5
+        assert output1.output.energy == approx(-40.008373, rel=1e-5)
+        assert output1.output.n_steps == 6
 
     # fix_symmetry makes no difference for this structure relaxer combo
     # just testing that passing fix_symmetry doesn't break
     final_spg_num = output1.output.structure.get_space_group_info()[1]
-    assert final_spg_num == 99
+    assert final_spg_num == 221
 
 
 @pytest.mark.skipif(not mlff_is_installed("DeepMD"), reason="deepmd is not installed.")
