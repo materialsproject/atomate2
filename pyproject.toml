@@ -35,12 +35,12 @@ dependencies = [
     "pydantic>=2.0.1",
     "pymatgen>=2024.11.13",
     "pymatgen-core>=2026.5.18",
-    "pymongo<=4.20.1",
+    "pymongo<=4.20.3",
 ]
 
 [project.optional-dependencies]
 abinit = [
-    "abipy>=0.9.3",
+    "abipy>=1.0.0",
     "netCDF4>=1.7.4"
 ]
 aims = ["pymatgen-io-aims>=0.0.5", "pymatgen>=2025.10.7"]
@@ -53,7 +53,7 @@ sqs = ["icet>=3.0"]
 # ("Force constants shape disagrees with crystal structure setting").
 phonons = ["phonopy>=4.7.1,<5", "seekpath>=2.0.0"]
 # pheasy itself is in the pheasy dependency group
-pheasy = ["atomate2[phonons]", "hiphive==1.5", "numpy<=2.2"]
+pheasy = ["atomate2[phonons]", "numpy<=2.2"]
 # phono3py computes the mode Grueneisen tensors in the thermal expansion workflow
 phono3py = ["atomate2[phonons]", "phono3py>=4.7"]
 hiphive = ["hiphive==1.5", "trainstation>=1.0", "atomate2[phonons]"]
@@ -80,6 +80,7 @@ torchsim = [
 # ALWAYS REMEMBER to update `.github/workflows/testing.yml` to reflect the
 # current set of torchsim dependency groups.
 torchsim-mace = [
+    "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "torch-sim-atomistic[mace,symmetry]==0.6.2; python_version >= '3.12'"
 ]
 # mattersim can be added to torchsim-generic once they clean their dependencies
@@ -112,28 +113,39 @@ strict-openff = [
 # ALWAYS REMEMBER to update `.github/workflows/testing.yml` to reflect the current set of
 # forcefield dependency groups.
 strict-forcefields-generic = [
+    "numpy<2.6", # tensorflow 2.21/2.22 fail to import with numpy 2.6.0
     "calorine==4.1; python_version >= '3.12'",
     "calorine==3.1; python_version < '3.12'",
     "chgnet==0.4.2",
     "quippy-ase==0.10.3",
     "sevenn==0.13.0",
-    "deepmd-kit==3.2.0",
+    "deepmd-kit==3.2.1",
     "tensorflow-cpu==2.21.0; sys_platform == 'linux'",
-    "tensorflow==2.21.0; sys_platform == 'darwin' or sys_platform == 'win32'",
+    "tensorflow==2.22.0; sys_platform == 'darwin' or sys_platform == 'win32'",
 #     "mattersim>=1.2.3", # need to be activated again
-    "wandb==0.31.1", # required for mattersim
-    "upet==0.2.5",
+    "wandb==0.32.0", # required for mattersim
+    "torch<2.12", # newer torch needs triton >= 3.7, which crashes when imported after tensorflow
 ]
+
+# upet is in its own group since tensorflow (generic) crashes with the triton version that comes with
+# newer torch, and importing upet after matgl (torch-limited) fails because torch_geometric patches torch
+strict-forcefields-upet = [
+    "upet==0.3.1",
+]
+
 strict-forcefields-torch-limited = [
+    "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "matgl==4.0.3",
     "nequip==0.19.2", # requires numpy<2 because of matscipy
 ]
 
 strict-forcefields-e3nn-limited = [
+    "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "mace-torch==0.3.17",
     "torch-dftd==0.5.3",
 ]
 strict-forcefields-numpy-limited = [
+    "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "nequip-allegro==0.8.3",
 ]
 
@@ -160,14 +172,17 @@ dev = ["pre-commit>=4.5.1"]
 # It is a dependency group, since PyPI does not accept git URLs in extras.
 # Remove it once MACE-Field is in a mace-torch release (ACEsuit/mace#1177).
 mace-field = [
+    "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "mace-torch @ git+https://github.com/mdi-group/mace-field.git@45d5c5fa7b40a155855b3d155df1760e36849e64",
 ]
-# The pheasy fork adds the --disp_matrix_file and --force_matrix_file options
-# and fixes the --scell option. It is a dependency group, since PyPI does not
-# accept git URLs in extras. Move it back to the pheasy extra once a pheasy
-# release on PyPI has these changes.
+# The pheasy fork branch is pheasy's develop branch plus cplin/pheasy!7 (the
+# dipole-dipole term in the Born-Huang and Huang conditions), cplin/pheasy!8
+# (ASE newer than 3.22.1), and cplin/pheasy!10 (the dense RREF for these
+# conditions). It is a dependency group, since PyPI does not accept git URLs in
+# extras. Move it back to the pheasy extra once a pheasy release on PyPI has
+# these changes.
 pheasy = [
-    "pheasy @ git+https://gitlab.com/hpsahasrabuddhe/pheasy.git@9f24162a4ed0f0ab8911d382fd2617944aade55d",
+    "pheasy @ git+https://gitlab.com/hpsahasrabuddhe/pheasy.git@4c054baf2abf06a7e002f492004bea3686475222",
 ]
 tests = [
     "fireworks==2.1.4",
@@ -175,21 +190,21 @@ tests = [
     "pytest-cov==7.1.0",
     "pytest-mock==3.17.0",
     "pytest-split==0.11.0",
-    "pytest-xdist==3.8.0",
+    "pytest-xdist==3.9.0",
     "pytest==9.1.1",
 ]
 docs = [
     "fireworks==2.1.4",
     "autodoc_pydantic==2.2.0",
     "furo==2025.12.19",
-    "ipython==9.18.1",
+    "ipython==9.19.1",
     "jsonschema[format]",
-    "myst_parser==5.2.0",
+    "myst_parser==5.2.1",
     "numpydoc==1.11.0",
     "sphinx-copybutton==0.5.2",
     "sphinx==9.1.1",
     "sphinx_design==0.8.0",
-    "jupyterlab==4.6.6",
+    "jupyterlab==4.7.0",
 ]
 
 [tool.setuptools.package-data]

@@ -1,4 +1,47 @@
 # Change log
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## v0.1.8
+### New Features 🎉
+* Support GRACE models for the TorchSim backend by @akwarii in https://github.com/materialsproject/atomate2/pull/1649
+### Bug Fixes 🐛
+* [Urgent, blocks CI] Thermal displacements with imaginary_modes="absolute" fail on phonopy 4.10 by @computron in https://github.com/materialsproject/atomate2/pull/1651
+* Fix copying of gzipped outputs and restart files by @akwarii in https://github.com/materialsproject/atomate2/pull/1581
+* Compatibility with incoming update to JDFTx pymatgen-core IO module by @benrich37 in https://github.com/materialsproject/atomate2/pull/1659
+* Return modified copies in common powerups by @lyn1dev in https://github.com/materialsproject/atomate2/pull/1667
+* Breaking: keep genuine imaginary modes in the pheasy workflow (remove the hiPhive and 10 Å cutoff fallbacks) by @hrushikesh-s in https://github.com/materialsproject/atomate2/pull/1661
+### Enhancements 🛠
+* Breaking: Rename ThermalDisplacementData.structure to primitive_structure by @hrushikesh-s in https://github.com/materialsproject/atomate2/pull/1644
+* Add sqs extra (icet) and fail at SQS job creation if icet is missing by @ardunn in https://github.com/materialsproject/atomate2/pull/1657
+* Enforce rotational sum rules in pheasy -c and -f with BHH/BH/ASR fallback by @hrushikesh-s in https://github.com/materialsproject/atomate2/pull/1660
+* Store the emmet phonon band structure and DOS in the data store by @hrushikesh-s in https://github.com/materialsproject/atomate2/pull/1670
+* Add the dipole-dipole term to the Born-Huang and Huang conditions of the pheasy fit by @hrushikesh-s in https://github.com/materialsproject/atomate2/pull/1678
+### Other Changes
+* Auto-update pre-commit hooks by @github-actions[bot] in https://github.com/materialsproject/atomate2/pull/1545
+* Bump pymatgen from 2026.9.24 to 2026.10.24 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1638
+* Bump jupyterlab from 4.6.4 to 4.6.5 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1641
+* Bump mace-torch from 0.3.16 to 0.3.17 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1643
+* Bump calorine from 4.0 to 4.1 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1642
+* Bump myst-parser from 5.1.0 to 5.2.0 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1653
+* Bump jupyterlab from 4.6.5 to 4.6.6 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1654
+* Update pymongo requirement from <=4.19.0 to <=4.20.0 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1656
+* Bump ipython from 9.17.1 to 9.18.1 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1647
+* Bump sphinx-design from 0.7.0 to 0.8.0 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1655
+* Bump nequip from 0.19.1 to 0.19.2 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1662
+* Update pymongo requirement from <=4.20.0 to <=4.20.1 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1663
+* Bump wandb from 0.31.0 to 0.31.1 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1664
+* Auto-update pre-commit hooks by @github-actions[bot] in https://github.com/materialsproject/atomate2/pull/1652
+* Bump wandb from 0.31.1 to 0.31.2 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1676
+* Bump ipython from 9.18.1 to 9.19.1 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1674
+* Update pymongo requirement from <=4.20.1 to <=4.20.2 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1677
+
+### New Contributors
+* @ardunn made their first contribution in https://github.com/materialsproject/atomate2/pull/1657
+* @benrich37 made their first contribution in https://github.com/materialsproject/atomate2/pull/1659
+* @lyn1dev made their first contribution in https://github.com/materialsproject/atomate2/pull/1667
+
+**Full Changelog**: https://github.com/materialsproject/atomate2/compare/v0.1.7...v0.1.8
+
 
 ## v0.1.7
 
@@ -22,7 +65,7 @@
 * Bump sphinx from 9.1.0 to 9.1.1 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1625
 * Bump monty from 2026.7.16 to 2026.10.21 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1627
 
-## New Contributors
+### New Contributors
 * @HannaTuerk made their first contribution in https://github.com/materialsproject/atomate2/pull/1617
 
 **Full Changelog**: https://github.com/materialsproject/atomate2/compare/v0.1.6...v0.1.17
@@ -97,7 +140,7 @@
 * Remove the pydantic pin and require emmet-core>=0.87.3 by @hrushikesh-s in https://github.com/materialsproject/atomate2/pull/1589
 * Update pymongo requirement from <=4.18.3 to <=4.19.0 by @dependabot[bot] in https://github.com/materialsproject/atomate2/pull/1612
 
-## New Contributors
+### New Contributors
 * @ThomasWarford made their first contribution in https://github.com/materialsproject/atomate2/pull/1530
 * @Jackbt21 made their first contribution in https://github.com/materialsproject/atomate2/pull/1537
 * @xhuang-lila made their first contribution in https://github.com/materialsproject/atomate2/pull/1534

@@ -48,6 +48,10 @@ SUPPORTED_CODES = frozenset(("vasp", "aims", "forcefields"))
     Doi("10.48550/arXiv.2508.01020"),
     description="Pheasy code for (an)harmonic force constants.",
 )
+@due.dcite(
+    Doi("10.1038/s41524-022-00920-6"),
+    description="Dipole-dipole term in the Born-Huang and Huang conditions.",
+)
 @dataclass
 class BasePhononMaker(PurePhonopyMaker, ABC):
     """Maker to calculate harmonic phonons and anharmonic FCs with Pheasy.
