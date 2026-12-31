@@ -2,15 +2,29 @@
 
 # Machine Learning forcefields / interatomic potentials
 
-`atomate2` includes an interface to a few common machine learning interatomic potentials (MLIPs), also known variously as machine learning forcefields (MLFFs), or foundation potentials (FPs) for universal variants.
-These can be installed using `pip install 'atomate2[ase]'`.
+`atomate2` includes an interface to many common machine learning interatomic potentials (MLIPs), also known as machine learning forcefields (MLFFs), or foundation potentials (FPs) for universal variants.
 
-***As of `atomate2==0.1.2`, all forcefield packages are opt-in only. You must install those forcefields which you plan to use.***
+## Installation
 
-Running `pip install 'atomate2[forcefields-demo]'` will install the `chgnet` package to permit you to try the forcefield jobs/workflows.
-You can then install additional forcefield libraries.
+No forcefield is installed together with `atomate2`.
+First, `atomate2` is installed with the `ase` extra, and then the package of each forcefield to be used is installed separately.
+The package names are listed in the table below. For example, for MACE:
 
-If you need a sense of which forcefields are compatible, you can use the [pyproject.toml](https://github.com/materialsproject/atomate2/blob/a8bc6505e439503a114f5346aec916aafae7f27b/pyproject.toml#L90) to see which versions are grouped together for testing.
+```
+pip install 'atomate2[ase]'
+pip install mace-torch
+```
+
+To try out the forcefield jobs and workflows before a forcefield is chosen, the `forcefields-demo` extra can be installed instead, which includes CHGNet:
+
+```
+pip install 'atomate2[forcefields-demo]'
+```
+
+Most forcefield packages are built on PyTorch, and the supported PyTorch versions differ between packages.
+When a new forcefield is installed into an existing environment, the installed PyTorch version may be changed, and other forcefields may stop working.
+Therefore, the PyTorch requirements should be checked before a forcefield is installed. If in doubt, a separate environment should be used.
+The package versions that are tested together are listed in the `strict-forcefields-*` groups in [pyproject.toml](https://github.com/materialsproject/atomate2/blob/main/pyproject.toml).
 
 Every forcefield job, whether a relaxation, a static calculation, a molecular dynamics run or an NEB calculation, is set up with the same parameters (defined in `atomate2.forcefields.utils.ForceFieldMixin`):
 
