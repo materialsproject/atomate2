@@ -35,6 +35,7 @@ The calculation uses the largest cutoffs of the elements in the structure.
 | `EspressoDielectricMaker` | `pw.x` (`scf`), then `ph.x` at Γ | dielectric tensor and Born effective charges |
 
 All jobs return an `EspressoTaskDoc` with the input namelists and the output in eV, eV/Å, and kbar.
+The Born effective charges are in units of e.
 The k-point grid is centered on Γ, with a spacing of at most `kspacing` (0.15 1/Å by default, including the factor of 2π, as for `KSPACING` in VASP).
 The relaxation stops when the energy change is below 1e-6 Ry, the forces are below 1e-4 Ry/Bohr, and the pressure is below 0.1 kbar.
 A job fails if `pw.x` did not converge the self-consistency or the relaxation, since `pw.x` then still stops with exit code 0.

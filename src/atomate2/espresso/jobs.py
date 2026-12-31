@@ -13,7 +13,7 @@ from pymatgen.util.due import Doi, due
 
 from atomate2 import SETTINGS
 from atomate2.espresso.run import run_espresso
-from atomate2.espresso.schemas import EspressoTaskDoc
+from atomate2.espresso.schemas import EspressoTaskDoc, _read_namelists
 from atomate2.espresso.sets import (
     EspressoDielectricInputGenerator,
     EspressoInputGenerator,
@@ -73,17 +73,15 @@ class BaseEspressoMaker(Maker):
         pw_output = Path("pw.out").read_text()
         if "convergence NOT achieved" in pw_output:
             raise RuntimeError(f"pw.x did not converge, see {Path.cwd() / 'pw.out'}")
-        if "ph.in" in input_set:
-            run_espresso(SETTINGS.ESPRESSO_PH_CMD, "ph.in", "ph.out")
-
-        task_doc = EspressoTaskDoc.from_directory(Path.cwd(), task_label=self.name)
-        calculation = task_doc.input.parameters["control"]["calculation"]
+        calculation = _read_namelists(Path("pw.in"))["control"]["calculation"]
         # BFGS prints "bfgs converged", damped dynamics and FIRE print
         # "convergence achieved"
         relaxed = "bfgs converged" in pw_output or "convergence achieved" in pw_output
         if calculation in {"relax", "vc-relax"} and not relaxed:
             raise RuntimeError(f"pw.x did not relax, see {Path.cwd() / 'pw.out'}")
-        return task_doc
+        if "ph.in" in input_set:
+            run_espresso(SETTINGS.ESPRESSO_PH_CMD, "ph.in", "ph.out")
+        return EspressoTaskDoc.from_directory(Path.cwd(), task_label=self.name)
 
 
 @dataclass

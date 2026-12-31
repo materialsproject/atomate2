@@ -91,10 +91,19 @@ def test_relax_maker_damped_dynamics(mock_espresso, clean_dir, si_primitive):
     ],
 )
 def test_maker_not_converged(
-    mock_espresso, clean_dir, si_primitive, name, maker, user_input_data, message
+    mock_espresso,
+    monkeypatch,
+    clean_dir,
+    si_primitive,
+    name,
+    maker,
+    user_input_data,
+    message,
 ):
     # pw.x stops with exit code 0 in both cases, so the job has to catch it
     mock_espresso(name)
+    # and before it reads the outputs
+    monkeypatch.delattr(EspressoTaskDoc, "from_directory")
     structure = si_primitive.copy()
     if name == "static_unconverged":
         structure.translate_sites([0], [0.01, 0, 0], frac_coords=False)
