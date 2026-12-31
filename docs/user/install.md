@@ -22,6 +22,10 @@ troubleshoot if you're having problems.
 Note that this installation tutorial is VASP-centric since almost all functionality
 currently in atomate2 pertains to VASP.
 
+The [Atomate2 tutorials](https://www.youtube.com/playlist?list=PL7gkuUui8u7_r9bbgdjezqL-6DEfus10_) video course walks through installation step by step,
+from a local computer to VASP workflows on a supercomputer. Its Jupyter notebooks are in
+[computron/atomate2_tutorials](https://github.com/computron/atomate2_tutorials).
+
 [`pymatgen`]: http://pymatgen.org
 [`custodian`]: https://materialsproject.github.io/custodian
 [`fireworks`]: https://materialsproject.github.io/fireworks
