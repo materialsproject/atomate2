@@ -124,8 +124,15 @@ strict-forcefields-generic = [
     "tensorflow==2.22.0; sys_platform == 'darwin' or sys_platform == 'win32'",
 #     "mattersim>=1.2.3", # need to be activated again
     "wandb==0.31.3", # required for mattersim
-    "upet==0.2.5",
+    "torch<2.12", # newer torch needs triton >= 3.7, which crashes when imported after tensorflow
 ]
+
+# upet is in its own group since tensorflow (generic) crashes with the triton version that comes with
+# newer torch, and importing upet after matgl (torch-limited) fails because torch_geometric patches torch
+strict-forcefields-upet = [
+    "upet==0.3.1",
+]
+
 strict-forcefields-torch-limited = [
     "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "matgl==4.0.3",
