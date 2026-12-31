@@ -40,8 +40,8 @@ class EspressoOutput(OutputDoc):
     )
     born: list[Matrix3D] | None = Field(
         None,
-        description="The Born effective charges from ph.x (d Force / dE), with the "
-        "acoustic sum rule applied by ph.x.",
+        description="The Born effective charges from ph.x (d Force / dE) in units of "
+        "e, with the acoustic sum rule applied by ph.x.",
     )
 
 
