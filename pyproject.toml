@@ -80,6 +80,7 @@ torchsim = [
 # ALWAYS REMEMBER to update `.github/workflows/testing.yml` to reflect the
 # current set of torchsim dependency groups.
 torchsim-mace = [
+    "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "torch-sim-atomistic[mace,symmetry]==0.6.2; python_version >= '3.12'"
 ]
 # mattersim can be added to torchsim-generic once they clean their dependencies
@@ -112,6 +113,7 @@ strict-openff = [
 # ALWAYS REMEMBER to update `.github/workflows/testing.yml` to reflect the current set of
 # forcefield dependency groups.
 strict-forcefields-generic = [
+    "numpy<2.6", # tensorflow 2.21/2.22 fail to import with numpy 2.6.0
     "calorine==4.1; python_version >= '3.12'",
     "calorine==3.1; python_version < '3.12'",
     "chgnet==0.4.2",
@@ -125,15 +127,18 @@ strict-forcefields-generic = [
     "upet==0.2.5",
 ]
 strict-forcefields-torch-limited = [
+    "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "matgl==4.0.3",
     "nequip==0.19.2", # requires numpy<2 because of matscipy
 ]
 
 strict-forcefields-e3nn-limited = [
+    "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "mace-torch==0.3.17",
     "torch-dftd==0.5.3",
 ]
 strict-forcefields-numpy-limited = [
+    "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "nequip-allegro==0.8.3",
 ]
 
@@ -160,6 +165,7 @@ dev = ["pre-commit>=4.5.1"]
 # It is a dependency group, since PyPI does not accept git URLs in extras.
 # Remove it once MACE-Field is in a mace-torch release (ACEsuit/mace#1177).
 mace-field = [
+    "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "mace-torch @ git+https://github.com/mdi-group/mace-field.git@45d5c5fa7b40a155855b3d155df1760e36849e64",
 ]
 # The pheasy fork branch is pheasy's develop branch plus cplin/pheasy!7 (the
