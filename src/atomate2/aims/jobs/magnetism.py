@@ -61,18 +61,14 @@ class MagneticRelaxMaker(RelaxMaker):
     @classmethod
     def fixed_cell_relaxation(cls, *args, **kwargs) -> RelaxMaker:
         """Create a fixed cell relaxation maker."""
+        kwargs["relax_cell"] = False
         return cls(
-            input_set_generator=MagneticRelaxSetGenerator(
-                *args, relax_cell=False, **kwargs
-            ),
+            input_set_generator=MagneticRelaxSetGenerator(*args, **kwargs),
             name=cls.name + " (fixed cell)",
         )
 
     @classmethod
     def full_relaxation(cls, *args, **kwargs) -> RelaxMaker:
         """Create a full relaxation maker."""
-        return cls(
-            input_set_generator=MagneticRelaxSetGenerator(
-                *args, relax_cell=True, **kwargs
-            )
-        )
+        kwargs["relax_cell"] = True
+        return cls(input_set_generator=MagneticRelaxSetGenerator(*args, **kwargs))
