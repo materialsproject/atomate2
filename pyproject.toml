@@ -113,13 +113,11 @@ strict-openff = [
 # ALWAYS REMEMBER to update `.github/workflows/testing.yml` to reflect the current set of
 # forcefield dependency groups.
 strict-forcefields-generic = [
-    "numpy<2.6", # tensorflow 2.21/2.22 fail to import with numpy 2.6.0
     "calorine==4.1; python_version >= '3.12'",
     "calorine==3.1; python_version < '3.12'",
     "chgnet==0.4.2",
     "quippy-ase==0.10.3",
     "sevenn==0.13.0",
-    "deepmd-kit==3.2.1",
     "tensorflow-cpu==2.21.0; sys_platform == 'linux'",
     "tensorflow==2.22.0; sys_platform == 'darwin' or sys_platform == 'win32'",
 #     "mattersim>=1.2.3", # need to be activated again
@@ -140,6 +138,7 @@ strict-forcefields-e3nn-limited = [
 strict-forcefields-numpy-limited = [
     "torch<2.16", # torch 2.16 has no torch.jit.script / torch.jit.load, which these models use
     "nequip-allegro==0.8.3",
+    "deepmd-kit==3.2.1",
 ]
 
 strict = [
