@@ -41,7 +41,10 @@ def copy_vasp_outputs(
     same suffix applied. Lastly, this function will gunzip any gzipped files.
 
     If "CHGCAR" is in ``additional_vasp_files``, the TAUCAR (kinetic energy density,
-    used to restart meta-GGA calculations) is also copied when it is present.
+    used to restart meta-GGA calculations) is also copied when it is present. If the
+    previous calculation did not write its own TAUCAR (e.g., a PBE run started from a
+    meta-GGA run), the copied TAUCAR may come from an earlier calculation and not
+    match the CHGCAR.
 
     Parameters
     ----------
@@ -87,14 +90,11 @@ def copy_vasp_outputs(
             optional_files.append(found_file)
 
     # TAUCAR goes with CHGCAR but is only written by VASP >= 6.6 for meta-GGAs or
-    # LTAU = True, so it is optional unless requested by name. Custodian does not add
-    # the relax extension to it, so fall back to the plain file name.
+    # LTAU = True, so it is optional unless requested by name.
     if {"CHGCAR", "TAUCAR"} & set(additional_vasp_files):
         taucar = get_zfile(
-            directory_listing, "TAUCAR" + relax_ext, allow_missing=True
-        ) or get_zfile(
             directory_listing,
-            "TAUCAR",
+            "TAUCAR" + relax_ext,
             allow_missing="TAUCAR" not in additional_vasp_files,
         )
         if taucar is not None:

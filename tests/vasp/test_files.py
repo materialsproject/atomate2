@@ -85,25 +85,3 @@ def test_copy_vasp_outputs_missing_taucar(tmp_dir):
     copy_vasp_outputs(src_dir=prev_dir, additional_vasp_files=("CHGCAR",))
     assert Path("CHGCAR").exists()
     assert not list(Path().glob("TAUCAR*"))
-
-
-@pytest.mark.parametrize(
-    "taucars,expected",
-    [
-        # custodian leaves the TAUCAR of the last relaxation without an extension
-        (["TAUCAR"], "TAUCAR"),
-        # a suffixed file takes precedence if present
-        (["TAUCAR", "TAUCAR.relax2"], "TAUCAR.relax2"),
-    ],
-)
-def test_copy_vasp_outputs_double_relax_taucar(tmp_dir, taucars, expected):
-    names = [
-        f"{name}.relax{idx}"
-        for name in ("INCAR", "OUTCAR", "CONTCAR", "vasprun.xml", "CHGCAR")
-        for idx in (1, 2)
-    ]
-    prev_dir = _make_prev_dir(names + taucars)
-    copy_vasp_outputs(src_dir=prev_dir, additional_vasp_files=("CHGCAR",))
-
-    assert Path("CHGCAR").read_text() == "CHGCAR.relax2"
-    assert Path("TAUCAR").read_text() == expected
