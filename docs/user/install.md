@@ -185,7 +185,7 @@ If you would like to use more specialized capabilities of `atomate2` such as the
 ```bash
 pip install atomate2[phonons]
 pip install atomate2[lobster]
-pip install atomate2[forcefields]
+pip install atomate2[forcefields-demo]
 ```
 
 See [`pyproject.toml`](https://github.com/materialsproject/atomate2/blob/main/pyproject.toml) for all available optional dependency sets. More detailed instructions can be found under [dev installation](../dev/dev_install.md).
