@@ -29,7 +29,7 @@ The package versions that are tested together are listed in the `strict-forcefie
 Every forcefield job, whether a relaxation, a static calculation, a molecular dynamics run or an NEB calculation, is set up with the same parameters (defined in `atomate2.forcefields.utils.ForceFieldMixin`):
 
 - `force_field_name`: the name of the forcefield, for example `"MACE_MP_0"` or `"MACE-MP-0"`. The table below lists all names you can use.
-- `calculator_meta`: use this instead of `force_field_name` if your forcefield is not in the table. See [Using custom calculators](#custom-calculators) below.
+- `calculator_meta`: use this instead of `force_field_name` if your forcefield is not in the table. See {ref}`Using custom calculators <custom-calculators>` below.
 - `calculator_kwargs`: settings for the calculator, for example the model to load. Many forcefields in the table come with default settings. Any setting you give here takes precedence.
 - `task_document_kwargs`: extra settings for the output document. For relaxations and static calculations, please use `ionic_step_data` and `store_trajectory` instead, as this parameter is deprecated there.
 
@@ -43,10 +43,10 @@ Support is provided for the following models, which can be selected using `atoma
 | Allegro | `Allegro` | [10.1038/s41467-023-36329-y](https://doi.org/10.1038/s41467-023-36329-y) | Requires the `nequip-allegro` package |
 | CHGNet | `CHGNet` | [10.1038/s42256-023-00716-3](https://doi.org/10.1038/s42256-023-00716-3) | Available via the `chgnet` and `matgl` packages |
 | DeepMD | `DeepMD` | [10.1103/PhysRevB.108.L180104](https://doi.org/10.1103/PhysRevB.108.L180104) | The Deep Potential model used for this test is `UniPero`, a universal interatomic potential for perovskite oxides. It can be downloaded [here](https://github.com/sliutheorygroup/UniPero) |
-| FAIRChem | `FAIRChem` | [Meta's FAIRChem Github](https://github.com/facebookresearch/fairchem) | Proprietary, requires extra authentication. [See notes below.](#fairchem-notes) |
+| FAIRChem | `FAIRChem` | [Meta's FAIRChem Github](https://github.com/facebookresearch/fairchem) | Proprietary, requires extra authentication. {ref}`See notes below. <fairchem-notes>` |
 | Gaussian Approximation Potential (GAP) | `GAP` | [10.1103/PhysRevLett.104.136403](https://doi.org/10.1103/PhysRevLett.104.136403) |  Relies on `quippy-ase` package |
 | M3GNet | `M3GNet` | [10.1038/s43588-022-00349-3](https://doi.org/10.1038/s43588-022-00349-3) | Relies on `matgl` package |
-| MACE-Field | `MACE_FIELD` | [10.1103/b116-xy8k](https://doi.org/10.1103/b116-xy8k) | Born effective charges and dielectric tensor only, via `ForceFieldDielectricMaker`. Relies on the MACE-Field fork of `mace_torch` and a model file. [See notes below.](#mace-field-notes) |
+| MACE-Field | `MACE_FIELD` | [10.1103/b116-xy8k](https://doi.org/10.1103/b116-xy8k) | Born effective charges and dielectric tensor only, via `ForceFieldDielectricMaker`. Relies on the MACE-Field fork of `mace_torch` and a model file. {ref}`See notes below. <mace-field-notes>` |
 | MACE-MP-0 | `MACE` or `MACE_MP_0` (recommended) | [10.1063/5.0297006](https://doi.org/10.1063/5.0297006) | Relies on `mace_torch` and optionally `torch_dftd` packages |
 | MACE-MP-0b3 | `MACE_MP_0B3` | [10.1063/5.0297006](https://doi.org/10.1063/5.0297006) | Relies on `mace_torch` and optionally `torch_dftd` packages |
 | MACE-MPA-0 | `MACE_MPA_0` | [10.1063/5.0297006](https://doi.org/10.1063/5.0297006) | Relies on `mace_torch` and optionally `torch_dftd` packages |
@@ -58,7 +58,29 @@ Support is provided for the following models, which can be selected using `atoma
 | SevenNet | `SevenNet` | [10.1021/acs.jctc.4c00190](https://doi.org/10.1021/acs.jctc.4c00190) | Relies on the `sevenn` package |
 | Universal Point Edge Transformer (UPET) | `UPET` | [10.1038/s41467-025-65662-7](https://doi.org/10.1038/s41467-025-65662-7) | Relies on the `upet` package. Defaults to the "pet-mad-s" model. |
 
-## Using custom calculators {#custom-calculators}
+The packages to be installed and the default settings of each forcefield are listed in the following table.
+Other settings can be passed with `calculator_kwargs`.
+File paths should be given as absolute paths, since each job is run in its own folder.
+
+| Forcefield | Package (`pip install …`) | Default model and notes |
+| ---- | ---- | ---- |
+| Allegro | `nequip-allegro` | No default model. The path of a compiled model file has to be given with `compile_path`. Not tested in CI at the moment. |
+| CHGNet | `chgnet` or `matgl` | If `chgnet` is installed, its default model (trained on MPtrj) is used. Otherwise, the `matgl` model `CHGNet-PyG-MatPES-PBE-2025.2.10` (trained on MatPES-PBE) is used. The two models give different results. |
+| DeepMD | `deepmd-kit` | No default model. The path of a model file has to be given with `model`. In the tests, [UniPero](https://github.com/sliutheorygroup/UniPero), a model for perovskite oxides, is used. |
+| FAIRChem | `fairchem-core` | `uma-s-1p1` with the task `omat`. Access to the models has to be requested first, see {ref}`the notes below <fairchem-notes>`. Not tested in CI at the moment. |
+| GAP | `quippy-ase` | By default, a file `gap.xml` is read with `args_str="IP GAP"`. The path of the file should be given with `param_filename`. |
+| M3GNet | `matgl` | `M3GNet-PES-MatPES-PBE-2025.2` |
+| MACE-Field | MACE-Field fork, see {ref}`the notes below <mace-field-notes>` | No default model. The path of the model file has to be given with `model`. |
+| MACE-MP-0, MACE-MP-0b3, MACE-MPA-0 | `mace-torch`, and `torch-dftd` for the optional dispersion correction | `medium`, `medium-0b3` and `medium-mpa-0` |
+| MatPES-PBE, MatPES-r<sup>2</sup>SCAN | `matgl` | TensorNet, version 2025.2. Another architecture or version can be selected with `architecture` and `version`. |
+| MatterSim | `mattersim` | The default model of the package is used. Not tested in CI at the moment. |
+| NEP | `calorine` | By default, a file `nep.txt` is read. The path of the file should be given with `model_filename`. |
+| Nequip | `nequip` | No default model. The path of a compiled model file has to be given with `compile_path`. Not tested in CI at the moment. |
+| SevenNet | `sevenn` | `7net-0` |
+| UPET | `upet` | `pet-mad-s`, version 1.5.0 |
+
+(custom-calculators)=
+## Using custom calculators
 
 If your forcefield is not in the table above, you can still use it, provided it has an ASE calculator.
 In this case, set `calculator_meta` instead of `force_field_name`, and give the location of the calculator in one of two ways:
@@ -124,7 +146,8 @@ To run a whole workflow, such as a phonon calculation, with a custom calculator,
 In older versions of `atomate2`, the dictionary was given as `force_field_name`.
 You can still do this, but it may stop working in a future version, so please switch to `calculator_meta`.
 
-## Notes on FairChem (Meta) models {#fairchem-notes}
+(fairchem-notes)=
+## Notes on FairChem (Meta) models
 
 The FAIRChem models provided by Meta require extra authentication via HuggingFace:
 1. Request access to the UMA models [via HuggingFace](https://huggingface.co/facebook/UMA). You will need to set up a HuggingFace account. You will need to receive approval for the UMA models to proceed.
@@ -178,7 +201,8 @@ job = ForceFieldRelaxMaker(
 run_locally(job, create_folders=True)
 ```
 
-## Notes on MACE-Field {#mace-field-notes}
+(mace-field-notes)=
+## Notes on MACE-Field
 
 [MACE-Field](https://doi.org/10.1103/b116-xy8k) gives the Born effective charges and the high-frequency dielectric tensor of inorganic crystals.
 `ForceFieldDielectricMaker` computes them.
@@ -230,7 +254,8 @@ The 50 materials have no Materials Project dielectric data, so they are likely n
 The Born charges are off by 0.26 e on average, about 11%.
 The high-frequency dielectric constants are off by 8% on average, and by more than 20% for 2 of the 50 materials.
 
-## Phonons with forcefields that are not equivariant {#phonon-equivariance-notes}
+(phonon-equivariance-notes)=
+## Phonons with forcefields that are not equivariant
 
 The phonopy-based phonon workflows displace one atom by 0.01 Å and compute the force constants from the forces of the displaced supercells.
 This assumes that the forces in the undisplaced supercell are zero.
