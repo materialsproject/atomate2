@@ -299,7 +299,7 @@ class FileClient:
         if host is None:
             Path(path).unlink()
         else:
-            path = str(self.abspath(host, host=host))
+            path = str(self.abspath(path, host=host))
             self.get_sftp(host).unlink(path)
 
     def rename(
