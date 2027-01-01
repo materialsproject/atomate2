@@ -1,7 +1,9 @@
 """Test common MPMorph features / jobs."""
 
+from dataclasses import dataclass
 from shutil import which
 
+import numpy as np
 import pytest
 from jobflow import Maker, job, run_locally
 from pandas import DataFrame
@@ -18,25 +20,35 @@ from atomate2.common.jobs.mpmorph import (
 )
 
 
+@dataclass
 class _DummyMDMaker(Maker):
+    """Return a pressure that decreases with the volume and is zero at `v0`."""
+
     name: str = "md"
+    v0: float = 1.0
 
     @job
     def make(self, structure, prev_dir=None):
-        return None
+        pressure = 1 - structure.volume / self.v0
+        output = {"energy": 0.0, "stress": (pressure * np.eye(3)).tolist()}
+        return {"structure": structure, "output": output}
 
 
-@pytest.mark.parametrize("initial_strain", [(-0.1, 0.2), [-0.1, 0.2]])
-def test_equilibrium_volume_explicit_initial_strain(si_structure, initial_strain):
+@pytest.mark.parametrize(
+    "initial_strain", [(-0.1, 0.2), [-0.1, 0.2], np.array([-0.1, 0.2])]
+)
+def test_equilibrium_volume_explicit_initial_strain(
+    si_structure, memory_jobstore, initial_strain
+):
     maker = EquilibriumVolumeMaker(
-        md_maker=_DummyMDMaker(), initial_strain=initial_strain
+        md_maker=_DummyMDMaker(v0=si_structure.volume), initial_strain=initial_strain
     )
 
-    response = EquilibriumVolumeMaker.make.original(maker, si_structure)
+    eos_job = maker.make(si_structure)
+    run_locally(eos_job, store=memory_jobstore, ensure_success=True)
 
-    # the last job of the flow is the recursive EOS fit
-    md_volumes = [md.function_args[0].volume for md in response.replace.jobs[:-1]]
-    assert md_volumes == pytest.approx(
+    output = eos_job.output.resolve(memory_jobstore)
+    assert output["working_outputs"]["relax"]["volume"] == pytest.approx(
         [si_structure.volume * (1 + strain) ** 3 for strain in (-0.1, 0.05, 0.2)]
     )
 
@@ -47,7 +59,7 @@ def test_equilibrium_volume_wrong_length_initial_strain(si_structure):
     )
 
     with pytest.raises(ValueError, match="initial_strain"):
-        EquilibriumVolumeMaker.make.original(maker, si_structure)
+        run_locally(maker.make(si_structure), raise_immediately=True)
 
 
 @pytest.fixture(scope="module")
