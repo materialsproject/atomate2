@@ -32,8 +32,9 @@ class PhononMaker(BasePhononMaker):
     twice (vc-relax) and computes the forces of the displaced supercells, and pheasy
     fits the force constants. ph.x computes the dielectric tensor and the Born
     effective charges for the non-analytical term correction. The dielectric job
-    needs a nonmagnetic insulator and does not check for one, so set
-    ``born_maker=None`` for metals and magnetic materials. See
+    needs an insulator and does not check for one, so set ``born_maker=None`` for
+    metals. Only the first pw.x job uses the "magmom" site property, so the flow is
+    for nonmagnetic materials. See
     :obj:`atomate2.common.flows.pheasy.BasePhononMaker` for the other parameters.
 
     Parameters
