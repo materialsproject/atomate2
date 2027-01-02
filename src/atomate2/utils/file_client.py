@@ -368,7 +368,7 @@ class FileClient:
             files = glob(str(path))
         else:
             ssh = self.get_ssh(host)
-            _, stdout, _ = ssh.exec_command(f"readlink -f {path}")
+            _, stdout, _ = ssh.exec_command(f"ls -1d {path}")
             files = [o.split("\n")[0] for o in stdout]
 
         return [Path(f) for f in files]

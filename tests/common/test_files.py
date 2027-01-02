@@ -1,11 +1,25 @@
+import io
+import subprocess
 from pathlib import Path
 
 from atomate2.common.files import (
     copy_files,
+    find_and_filter_files,
     gunzip_files,
     gzip_files,
     gzip_output_folder,
 )
+from atomate2.utils.file_client import FileClient
+
+
+class _LocalShellSSH:
+    """Stand-in for an SSH client that runs commands in a local shell."""
+
+    def exec_command(self, command):
+        result = subprocess.run(
+            ["/bin/sh", "-c", command], capture_output=True, text=True, check=False
+        )
+        return None, io.StringIO(result.stdout), io.StringIO(result.stderr)
 
 
 def test_gunzip_force_overwrites(tmp_path):
@@ -88,3 +102,23 @@ def test_zip_outputs(tmp_dir):
     assert (Path.cwd() / "a.gz").exists()
     assert not (Path.cwd() / "b").exists()
     assert (Path.cwd() / "b.gz").exists()
+
+
+def test_remote_glob_matches_local(tmp_path):
+    for name in ("a.dat", "b.dat"):
+        (tmp_path / name).write_text(name)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "target").write_text("target")
+    (tmp_path / "link.dat").symlink_to(outside / "target")
+
+    client = FileClient()
+    client.connections["host"] = {"ssh": _LocalShellSSH(), "sftp": None}
+
+    for pattern in ("*.dat", "link.dat", "*.missing"):
+        local = client.glob(tmp_path / pattern)
+        remote = client.glob(tmp_path / pattern, host="host")
+        assert sorted(remote) == sorted(local), pattern
+
+    files = find_and_filter_files(client, tmp_path, ["*.dat"], None, host="host")
+    assert sorted(files) == [Path("a.dat"), Path("b.dat"), Path("link.dat")]
