@@ -36,6 +36,7 @@ Every forcefield job, whether a relaxation, a static calculation, a molecular dy
 ## Using predefined forcefields supported via `atomate2.forcefields.utils.MLFF`
 
 Support is provided for the following models, which can be selected using `atomate2.forcefields.utils.MLFF`, as shown in the table below (in alphabetical order):
+**You need only install packages for the forcefields you wish to use.**
 
 | Forcefield Name | `MLFF` | Reference | Description |
 | ---- | ---- | ---- | ---- |
