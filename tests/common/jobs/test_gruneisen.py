@@ -52,8 +52,10 @@ def test_compute_gruneisen_param(tmp_dir, test_dir):
         "plus": False,
         "minus": False,
     }
+    # reference values from pymatgen-core 2026.12.15, which fixes a bug in the
+    # Grueneisen parameter computation (the old value was 1.1203420586842452)
     assert gp_doc.derived_properties.average_gruneisen == pytest.approx(
-        1.1203420586842452, abs=1e-2
+        1.033854953263228, abs=1e-2
     )
     assert gp_doc.derived_properties.thermal_conductivity_slack == pytest.approx(
         44.078885068152346, abs=1e-2
