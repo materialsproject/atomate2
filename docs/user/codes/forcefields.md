@@ -36,6 +36,7 @@ Every forcefield job, whether a relaxation, a static calculation, a molecular dy
 ## Using predefined forcefields supported via `atomate2.forcefields.utils.MLFF`
 
 Support is provided for the following models, which can be selected using `atomate2.forcefields.utils.MLFF`, as shown in the table below (in alphabetical order):
+**You need only install packages for the forcefields you wish to use.**
 
 | Forcefield Name | `MLFF` | Reference | Description |
 | ---- | ---- | ---- | ---- |
@@ -64,11 +65,11 @@ File paths should be given as absolute paths, since each job is run in its own f
 | Forcefield | Package (`pip install …`) | Default model and notes |
 | ---- | ---- | ---- |
 | Allegro | `nequip-allegro` | No default model. The path of a compiled model file has to be given with `compile_path`. Not tested in CI at the moment. |
-| CHGNet | `chgnet` or `matgl` | If `chgnet` is installed, its default model (trained on MPtrj) is used. Otherwise, the `matgl` model `CHGNet-PyG-MatPES-PBE-2025.2.10` (trained on MatPES-PBE) is used. The two models give different results. |
+| CHGNet | `chgnet` or `matgl` | If `chgnet` is installed, its default model (trained on MPtrj) is used, even if `matgl` is installed as well. Otherwise, the `matgl` model `CHGNet-PyG-MatPES-PBE-2025.2.10` (trained on MatPES-PBE) is used. The two models give different results, {ref}`see the notes below <matgl-notes>`. |
 | DeepMD | `deepmd-kit` | No default model. The path of a model file has to be given with `model`. In the tests, [UniPero](https://github.com/sliutheorygroup/UniPero), a model for perovskite oxides, is used. |
 | FAIRChem | `fairchem-core` | `uma-s-1p1` with the task `omat`. Access to the models has to be requested first, see {ref}`the notes below <fairchem-notes>`. Not tested in CI at the moment. |
 | GAP | `quippy-ase` | By default, a file `gap.xml` is read with `args_str="IP GAP"`. The path of the file should be given with `param_filename`. |
-| M3GNet | `matgl` | `M3GNet-PES-MatPES-PBE-2025.2` |
+| M3GNet | `matgl` | `M3GNet-PES-MatPES-PBE-2025.2`, {ref}`see the notes below <matgl-notes>`. |
 | MACE-Field | MACE-Field fork, see {ref}`the notes below <mace-field-notes>` | No default model. The path of the model file has to be given with `model`. |
 | MACE-MP-0, MACE-MP-0b3, MACE-MPA-0 | `mace-torch`, and `torch-dftd` for the optional dispersion correction | `medium`, `medium-0b3` and `medium-mpa-0` |
 | MatPES-PBE, MatPES-r<sup>2</sup>SCAN | `matgl` | TensorNet, version 2025.2. Another architecture or version can be selected with `architecture` and `version`. |
@@ -144,6 +145,21 @@ To run a whole workflow, such as a phonon calculation, with a custom calculator,
 
 In older versions of `atomate2`, the dictionary was given as `force_field_name`.
 You can still do this, but it may stop working in a future version, so please switch to `calculator_meta`.
+
+(matgl-notes)=
+## Notes on CHGNet, M3GNet and MatPES models
+
+The M3GNet, CHGNet and MatPES models provided by `matgl` have been retrained on the 2025.2 version of the MatPES data set.
+They are therefore not identical to the models described in the original publications, which were trained on MPtrj.
+The older MPtrj-trained M3GNet and CHGNet models, and the 2025.1 versions of the MatPES models, can be used with `atomate2==0.1.3`.
+
+For CHGNet, two packages are supported.
+If the `chgnet` package is installed, its own model, trained on MPtrj, is always used, even if `matgl` is installed as well.
+The `matgl` model is only used if `chgnet` is not installed.
+To use the `matgl` model, `chgnet` should therefore be left out of the environment.
+
+In the output document, the same forcefield name (`MLFF.CHGNet`) is recorded in both cases.
+The model that was used can only be identified from `forcefield_version`, which contains the version of either `chgnet` or `matgl`.
 
 (fairchem-notes)=
 ## Notes on FairChem (Meta) models
