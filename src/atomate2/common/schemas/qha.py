@@ -29,7 +29,7 @@ class PhononSummaryData(StructureMetadata):
     )
 
     total_dft_energy: float | None = Field(
-        None, description="The total DFT energy associated with the structure."
+        None, description="Total DFT energy in eV per formula unit."
     )
 
     volume_per_formula_unit: float | None = Field(
@@ -44,14 +44,16 @@ class PhononSummaryData(StructureMetadata):
 
     temperatures: list[float] | None = Field(None, description="Temperature in K.")
     free_energies: list[float] | None = Field(
-        None, description="Helmholtz free energies in J/mol."
+        None, description="Helmholtz free energies in J/mol per formula unit."
     )
     heat_capacities: list[float] | None = Field(
-        None, description="Heat capacities in J/(K . mol)."
+        None, description="Heat capacities in J/(K . mol) per formula unit."
     )
-    entropies: list[float] | None = Field(None, description="Entropies in J/K.")
+    entropies: list[float] | None = Field(
+        None, description="Entropies in J/(K . mol) per formula unit."
+    )
     internal_energies: list[float] | None = Field(
-        None, description="Internal energies in J/mol"
+        None, description="Internal energies in J/mol per formula unit."
     )
 
 
@@ -69,7 +71,9 @@ class PhononQHADoc(StructureMetadata, extra="allow"):  # type: ignore[call-arg]
     )
 
     bulk_modulus: float | None = Field(
-        None, description="Bulk modulus in GPa computed without phonon contribution."
+        None,
+        description="Bulk modulus in eV/Angstrom^3 computed without phonon "
+        "contribution.",
     )
     thermal_expansion: list[float] | None = Field(
         None,

@@ -232,22 +232,41 @@ def calc_thermo_data(
     for ph_doc in phonon_docs:
         shared = _shared_fields(ph_doc)
 
-        # legacy atomate2 phonon doc
+        # emmet phonon doc: the energy is per atom, and the thermal quantities are per
+        # primitive cell. The QHA fit needs all quantities per formula unit.
         if hasattr(ph_doc, "compute_thermo_quantities"):
+            structure, formula_units = ph_doc.structure, ph_doc.formula_units
+            if ph_doc.total_dft_energy is not None:
+                shared["total_dft_energy"] = (
+                    ph_doc.total_dft_energy * len(structure) / formula_units
+                )
+            shared["volume_per_formula_unit"] = structure.volume / formula_units
+            formula_units_primitive = formula_units * abs(
+                np.linalg.det(ph_doc.primitive_matrix)
+            )
             thermo = ph_doc.compute_thermo_quantities(temperature, normalization=None)
+            entropies, heat_capacities, internal_energies, free_energies = np.divide(
+                [
+                    thermo["entropy"],
+                    thermo["heat_capacity"],
+                    thermo["internal_energy"],
+                    thermo["free_energy"],
+                ],
+                formula_units_primitive,
+            )
             summaries.append(
                 PhononSummaryData.from_structure(
                     **shared,
                     temperatures=thermo["temperature"],
-                    entropies=thermo["entropy"],
-                    heat_capacities=thermo["heat_capacity"],
-                    internal_energies=thermo["internal_energy"],
-                    free_energies=thermo["free_energy"],
+                    entropies=entropies,
+                    heat_capacities=heat_capacities,
+                    internal_energies=internal_energies,
+                    free_energies=free_energies,
                 )
             )
             continue
 
-        # emmet-style phonon doc
+        # atomate2 phonon doc, which has all quantities per formula unit
         summaries.append(
             PhononSummaryData.from_structure(
                 **shared,
